@@ -1,0 +1,6 @@
+{
+  "name": "DISTROVA Phase 2 Foundation",
+  "description": "Compatible modular-monolith project foundation for DISTROVA Phase 2: Next-Generation Intelligent Distribution ERP.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
