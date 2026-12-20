@@ -884,6 +884,9 @@ test('P3.4.7 FEFO plan, expiry evaluation, intelligence report, and honest sync 
     });
     assert.equal(intel.status, 200);
     assert.equal(intel.body.data.nearExpirySummary, null);
+    assert.equal(intel.body.data.totals.staleProjectionCount, 0);
+    assert.equal(intel.body.data.projectionCompleteness.status, 'complete');
+    assert.equal(intel.body.data.projectionCompleteness.isComplete, true);
     assert.equal(intel.body.data.totals.fefoEligibleBatchCount, 3);
     assert.equal(intel.body.data.totals.fefoEligibleAvailableQty, '11000');
     assert.equal(intel.body.data.expired.batchCount, 1);
@@ -939,6 +942,296 @@ test('P3.4.7 FEFO plan, expiry evaluation, intelligence report, and honest sync 
       recAfterFail.body.data.discrepancies.some((d: any) => d.code === 'MISSING_MOVEMENTS'),
       'Expected reconciliation to report MISSING_MOVEMENTS after failed batch projection sync',
     );
+  } finally {
+    await srv.close();
+  }
+});
+
+test('P3.4-I4 M01 (F01, F02, F03, F05): exact I2 multi-batch freshness reproduction & reversal tracking', async () => {
+  const srv = await startTestServer();
+  const policy = {
+    policyVersion: 'i4-m01-v1',
+    expiryBoundaryPolicy: ExpiryBoundaryPolicy.OnOrAfter,
+    expiryTrackingRequired: true,
+    nearExpiryThresholdDays: null,
+  };
+  const rcp = (key: string, batchId: BatchId, qty: string) =>
+    reqJson(srv.baseUrl, 'POST', '/api/inventory/receipts', {
+      auth: 'Bearer alpha-full',
+      headers: { 'Idempotency-Key': key },
+      body: {
+        lines: [
+          {
+            productId: PROD_1,
+            baseUnitId: UNIT_EA,
+            quantity: qty,
+            batchAllocations: [{ batchId, quantity: qty }],
+          },
+        ],
+      },
+    });
+  const evalBatch = (batchId: BatchId) =>
+    reqJson(srv.baseUrl, 'POST', '/api/inventory/expiry/evaluate', {
+      auth: 'Bearer alpha-read',
+      body: { productId: PROD_1, batchId, businessDate: '2026-12-20', policy },
+    });
+  const evalIntel = () =>
+    reqJson(srv.baseUrl, 'POST', '/api/inventory/expiry/intelligence', {
+      auth: 'Bearer alpha-read',
+      body: { productId: PROD_1, businessDate: '2026-12-20', policy },
+    });
+
+  try {
+    // I2 Case (a) / F01 & F03: A (seq 1) and B (seq 2) both synced -> neither is stale
+    const r1 = await rcp('i4-m01-a-1', BAT_EARLIER, '1000');
+    const r2 = await rcp('i4-m01-b-1', BAT_TIE_1, '2000');
+    assert.equal(r1.status, 201);
+    assert.equal(r2.status, 201);
+
+    const caseAEvalA = await evalBatch(BAT_EARLIER);
+    const caseAEvalB = await evalBatch(BAT_TIE_1);
+    const caseAIntel = await evalIntel();
+    assert.equal(caseAEvalA.body.data.projectionReference.lastProcessedSequence, '1');
+    assert.equal(caseAEvalA.body.data.projectionReference.latestAuthoritativeBatchSequence, '1');
+    assert.equal(caseAEvalA.body.data.projectionReference.isStaleProjection, false);
+    assert.deepEqual(caseAEvalA.body.data.factual.dataQualityReasons, []);
+    assert.equal(caseAEvalB.body.data.projectionReference.isStaleProjection, false);
+    assert.equal(caseAIntel.body.data.totals.staleProjectionCount, 0);
+    assert.equal(caseAIntel.body.data.projectionCompleteness.isComplete, true);
+
+    // I2 Case (b) / F02: fail sync on B's seq 3 -> ONLY B is stale, A stays current
+    srv.batchProjRepo.setFaultHooks({ beforeCommit: () => { throw new Error('m01 outage B'); } });
+    const r3 = await rcp('i4-m01-b-2', BAT_TIE_1, '3000');
+    srv.batchProjRepo.setFaultHooks({});
+    assert.equal(r3.status, 201);
+    assert.equal(r3.body.data.batchProjectionSync.status, 'failed');
+
+    const caseBEvalA = await evalBatch(BAT_EARLIER);
+    const caseBEvalB = await evalBatch(BAT_TIE_1);
+    const caseBIntel = await evalIntel();
+    assert.equal(caseBEvalA.body.data.projectionReference.isStaleProjection, false);
+    assert.equal(caseBEvalB.body.data.projectionReference.isStaleProjection, true);
+    assert.equal(caseBEvalB.body.data.projectionReference.lastProcessedSequence, '2');
+    assert.equal(caseBEvalB.body.data.projectionReference.latestAuthoritativeBatchSequence, '3');
+    assert.ok(caseBEvalB.body.data.factual.dataQualityReasons.includes('STALE_PROJECTION_SEQUENCE'));
+    assert.equal(caseBIntel.body.data.totals.staleProjectionCount, 1);
+
+    // I2 Case (d) / F01: replay B's seq 3 (caught up at 3), advance A to seq 4 (caught up at 4)
+    const replayB = await rcp('i4-m01-b-2', BAT_TIE_1, '3000');
+    assert.equal(replayB.status, 200);
+    assert.equal(replayB.body.data.batchProjectionSync.status, 'synced');
+    const r4 = await rcp('i4-m01-a-2', BAT_EARLIER, '500');
+    assert.equal(r4.status, 201);
+
+    const caseDEvalA = await evalBatch(BAT_EARLIER);
+    const caseDEvalB = await evalBatch(BAT_TIE_1);
+    const caseDIntel = await evalIntel();
+    assert.equal(caseDEvalA.body.data.projectionReference.latestAuthoritativeBatchSequence, '4');
+    assert.equal(caseDEvalA.body.data.projectionReference.isStaleProjection, false);
+    assert.equal(caseDEvalB.body.data.projectionReference.lastProcessedSequence, '3');
+    assert.equal(caseDEvalB.body.data.projectionReference.latestAuthoritativeBatchSequence, '3');
+    assert.equal(caseDEvalB.body.data.projectionReference.isStaleProjection, false);
+    assert.equal(caseDIntel.body.data.totals.staleProjectionCount, 0);
+
+    // F05: Reversal on A (seq 5) with failed sync -> ONLY A is stale; replay restores both current
+    const a2TxId = r4.body.data.transaction.id as string;
+    srv.batchProjRepo.setFaultHooks({ beforeCommit: () => { throw new Error('m01 reversal outage'); } });
+    const revFail = await reqJson(srv.baseUrl, 'POST', `/api/inventory/transactions/${a2TxId}/reverse`, {
+      auth: 'Bearer alpha-full',
+      headers: { 'Idempotency-Key': 'i4-m01-rev-a2' },
+      body: { reason: 'F05 reversal freshness check' },
+    });
+    srv.batchProjRepo.setFaultHooks({});
+    assert.equal(revFail.status, 201);
+    assert.equal(revFail.body.data.batchProjectionSync.status, 'failed');
+
+    const revEvalAStale = await evalBatch(BAT_EARLIER);
+    const revEvalBFresh = await evalBatch(BAT_TIE_1);
+    const revIntelStale = await evalIntel();
+    assert.equal(revEvalAStale.body.data.projectionReference.isStaleProjection, true);
+    assert.equal(revEvalAStale.body.data.projectionReference.latestAuthoritativeBatchSequence, '5');
+    assert.equal(revEvalBFresh.body.data.projectionReference.isStaleProjection, false);
+    assert.equal(revIntelStale.body.data.totals.staleProjectionCount, 1);
+
+    const revReplay = await reqJson(srv.baseUrl, 'POST', `/api/inventory/transactions/${a2TxId}/reverse`, {
+      auth: 'Bearer alpha-full',
+      headers: { 'Idempotency-Key': 'i4-m01-rev-a2' },
+      body: { reason: 'F05 reversal freshness check' },
+    });
+    assert.equal(revReplay.status, 200);
+    assert.equal(revReplay.body.data.batchProjectionSync.status, 'synced');
+
+    const revIntelRestored = await evalIntel();
+    assert.equal(revIntelRestored.body.data.totals.staleProjectionCount, 0);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('P3.4-I4 M02 (C01-C07): exact I2 unprojected-batch reproduction, non-masking, recovery & reconciliation', async () => {
+  const srv = await startTestServer();
+  const expiryPolicy = {
+    policyVersion: 'i4-m02-v1',
+    expiryBoundaryPolicy: ExpiryBoundaryPolicy.OnOrAfter,
+    expiryTrackingRequired: true,
+    nearExpiryThresholdDays: null,
+  };
+  const fefoPolicy = {
+    expiryBoundaryPolicy: ExpiryBoundaryPolicy.OnOrAfter,
+    expiryTrackingRequired: true,
+  };
+  const rcp = (key: string, batchId: BatchId, qty: string) =>
+    reqJson(srv.baseUrl, 'POST', '/api/inventory/receipts', {
+      auth: 'Bearer alpha-full',
+      headers: { 'Idempotency-Key': key },
+      body: {
+        lines: [
+          {
+            productId: PROD_1,
+            baseUnitId: UNIT_EA,
+            quantity: qty,
+            batchAllocations: [{ batchId, quantity: qty }],
+          },
+        ],
+      },
+    });
+
+  try {
+    // Seed projected siblings P1=BAT_TIE_1 (2000, 2027-03-01), P2=BAT_TIE_2 (2000, 2027-03-01)
+    assert.equal((await rcp('i4-m02-t1', BAT_TIE_1, '2000')).status, 201);
+    assert.equal((await rcp('i4-m02-t2', BAT_TIE_2, '2000')).status, 201);
+
+    // Register a legitimately unmoved batch (0 legs, 0 projection) — must NOT trigger incomplete!
+    const BAT_UNMOVED = asBatchId('bat-unmoved-zero');
+    await srv.batchRepo.registerBatch(
+      makeBatchRecord({ id: BAT_UNMOVED, batchNumber: 'LOT-UNMOVED', expiryDate: '2027-08-01' }),
+    );
+
+    const fefoBeforeOutage = await reqJson(srv.baseUrl, 'POST', '/api/inventory/fefo/plan', {
+      auth: 'Bearer alpha-read',
+      body: { productId: PROD_1, baseUnitId: UNIT_EA, requestedQuantity: '3000', businessDate: '2026-12-20', policy: fefoPolicy },
+    });
+    assert.equal(fefoBeforeOutage.status, 200);
+    assert.equal(fefoBeforeOutage.body.data.projectionCompleteness.status, 'complete');
+    assert.equal(fefoBeforeOutage.body.data.projectionCompleteness.isComplete, true);
+    assert.equal(fefoBeforeOutage.body.data.projectionCompleteness.missingProjectionCount, 0);
+
+    // Commit earlier-expiring BAT_EARLIER (5000, 2027-01-15) while projection sync fails
+    srv.batchProjRepo.setFaultHooks({ beforeCommit: () => { throw new Error('m02 outage'); } });
+    const unprojReceipt = await rcp('i4-m02-earliest', BAT_EARLIER, '5000');
+    srv.batchProjRepo.setFaultHooks({});
+    assert.equal(unprojReceipt.status, 201);
+    assert.equal(unprojReceipt.body.data.lifecycleStage, 'posted');
+    assert.equal(unprojReceipt.body.data.batchProjectionSync.status, 'failed');
+
+    // C01, C02, C04: FEFO plan for 3000 AND 5000 must expose incomplete completeness (never silent complete)
+    for (const reqQty of ['3000', '5000']) {
+      const plan = await reqJson(srv.baseUrl, 'POST', '/api/inventory/fefo/plan', {
+        auth: 'Bearer alpha-read',
+        body: { productId: PROD_1, baseUnitId: UNIT_EA, requestedQuantity: reqQty, businessDate: '2026-12-20', policy: fefoPolicy },
+      });
+      assert.equal(plan.status, 200);
+      assert.equal(plan.body.data.partialIssueAuthorized, false);
+      assert.equal(plan.body.data.projectionCompleteness.status, 'incomplete_missing_projection');
+      assert.equal(plan.body.data.projectionCompleteness.isComplete, false);
+      assert.equal(plan.body.data.projectionCompleteness.missingProjectionCount, 1);
+      assert.equal(plan.body.data.projectionCompleteness.unprojectedCommittedBatches[0].batchId, BAT_EARLIER);
+      assert.equal(plan.body.data.projectionCompleteness.unprojectedCommittedBatches[0].committedLegCount, 1);
+      assert.equal(plan.body.data.projectionCompleteness.unprojectedCommittedBatches[0].latestCommittedSequence, '3');
+    }
+
+    // C01, C02, C05 + M01/M02 non-masking: expiry intelligence flags incomplete completeness
+    // while projected siblings remain NOT stale (staleProjectionCount === 0!)
+    const intel = await reqJson(srv.baseUrl, 'POST', '/api/inventory/expiry/intelligence', {
+      auth: 'Bearer alpha-read',
+      body: { productId: PROD_1, businessDate: '2026-12-20', policy: expiryPolicy },
+    });
+    assert.equal(intel.status, 200);
+    assert.equal(intel.body.data.totals.evaluatedBatchCount, 2);
+    assert.equal(intel.body.data.totals.totalAvailableQty, '4000');
+    assert.equal(intel.body.data.totals.staleProjectionCount, 0);
+    assert.equal(intel.body.data.projectionCompleteness.status, 'incomplete_missing_projection');
+    assert.equal(intel.body.data.projectionCompleteness.isComplete, false);
+    assert.equal(intel.body.data.projectionCompleteness.missingProjectionCount, 1);
+    assert.equal(intel.body.data.projectionCompleteness.unprojectedCommittedBatches[0].batchId, BAT_EARLIER);
+
+    // C03: Distinguish nonexistent vs unmoved (0 legs) vs committed unprojected (MISSING_BATCH_PROJECTION)
+    const missingProjBal = await reqJson(srv.baseUrl, 'GET', `/api/inventory/batches/${BAT_EARLIER}/balance?productId=${PROD_1}`, { auth: 'Bearer alpha-read' });
+    assert.equal(missingProjBal.status, 404);
+    assert.equal(missingProjBal.body.error.details.reason, 'MISSING_BATCH_PROJECTION');
+    assert.equal(missingProjBal.body.error.details.committedLegCount, 1);
+
+    const missingProjEval = await reqJson(srv.baseUrl, 'POST', '/api/inventory/expiry/evaluate', {
+      auth: 'Bearer alpha-read',
+      body: { productId: PROD_1, batchId: BAT_EARLIER, businessDate: '2026-12-20', policy: expiryPolicy },
+    });
+    assert.equal(missingProjEval.status, 404);
+    assert.equal(missingProjEval.body.error.details.reason, 'MISSING_BATCH_PROJECTION');
+
+    const unmovedBal = await reqJson(srv.baseUrl, 'GET', `/api/inventory/batches/${BAT_UNMOVED}/balance?productId=${PROD_1}`, { auth: 'Bearer alpha-read' });
+    assert.equal(unmovedBal.status, 404);
+    assert.equal(unmovedBal.body.error.details.reason, 'NO_COMMITTED_MOVEMENTS');
+
+    const unknownBal = await reqJson(srv.baseUrl, 'GET', `/api/inventory/batches/bat-nonexistent/balance?productId=${PROD_1}`, { auth: 'Bearer alpha-read' });
+    assert.equal(unknownBal.status, 404);
+    assert.equal(unknownBal.body.error.details.reason, undefined);
+
+    // C07: Even a net-zero unprojected batch (receipt + reversal both failed sync) is flagged by reconciliation & completeness
+    const BAT_NETZERO = asBatchId('bat-netzero-unproj');
+    await srv.batchRepo.registerBatch(
+      makeBatchRecord({ id: BAT_NETZERO, batchNumber: 'LOT-NETZERO', expiryDate: '2027-09-01' }),
+    );
+    srv.batchProjRepo.setFaultHooks({ beforeCommit: () => { throw new Error('netzero outage'); } });
+    const nzRcp = await rcp('i4-m02-nz-rcp', BAT_NETZERO, '1000');
+    assert.equal(nzRcp.status, 201);
+    assert.equal(nzRcp.body.data.batchProjectionSync.status, 'failed');
+    const nzRev = await reqJson(srv.baseUrl, 'POST', `/api/inventory/transactions/${nzRcp.body.data.transaction.id}/reverse`, {
+      auth: 'Bearer alpha-full',
+      headers: { 'Idempotency-Key': 'i4-m02-nz-rev' },
+      body: { reason: 'C07 net-zero unprojected batch check' },
+    });
+    assert.equal(nzRev.status, 201);
+    assert.equal(nzRev.body.data.batchProjectionSync.status, 'failed');
+    srv.batchProjRepo.setFaultHooks({});
+
+    const rec = await reqJson(srv.baseUrl, 'GET', `/api/inventory/products/${PROD_1}/batch-reconciliation`, { auth: 'Bearer alpha-read' });
+    assert.equal(rec.status, 200);
+    assert.equal(rec.body.data.ok, false);
+    assert.ok(rec.body.data.discrepancies.some((d: any) => d.code === 'MISSING_BATCH_PROJECTION' && d.batchId === BAT_EARLIER));
+    assert.ok(rec.body.data.discrepancies.some((d: any) => d.code === 'MISSING_BATCH_PROJECTION' && d.batchId === BAT_NETZERO));
+
+    // C06: Replaying failed receipts restores sync -> completeness returns 'complete', FEFO picks BAT_EARLIER first
+    assert.equal((await rcp('i4-m02-earliest', BAT_EARLIER, '5000')).body.data.batchProjectionSync.status, 'synced');
+    assert.equal((await rcp('i4-m02-nz-rcp', BAT_NETZERO, '1000')).body.data.batchProjectionSync.status, 'synced');
+    assert.equal(
+      (
+        await reqJson(srv.baseUrl, 'POST', `/api/inventory/transactions/${nzRcp.body.data.transaction.id}/reverse`, {
+          auth: 'Bearer alpha-full',
+          headers: { 'Idempotency-Key': 'i4-m02-nz-rev' },
+          body: { reason: 'C07 net-zero unprojected batch check' },
+        })
+      ).body.data.batchProjectionSync.status,
+      'synced',
+    );
+
+    const fefoRestored = await reqJson(srv.baseUrl, 'POST', '/api/inventory/fefo/plan', {
+      auth: 'Bearer alpha-read',
+      body: { productId: PROD_1, baseUnitId: UNIT_EA, requestedQuantity: '3000', businessDate: '2026-12-20', policy: fefoPolicy },
+    });
+    assert.equal(fefoRestored.status, 200);
+    assert.equal(fefoRestored.body.data.projectionCompleteness.status, 'complete');
+    assert.equal(fefoRestored.body.data.projectionCompleteness.isComplete, true);
+    assert.equal(fefoRestored.body.data.projectionCompleteness.missingProjectionCount, 0);
+    assert.equal(fefoRestored.body.data.allocations[0].batchId, BAT_EARLIER);
+
+    const intelRestored = await reqJson(srv.baseUrl, 'POST', '/api/inventory/expiry/intelligence', {
+      auth: 'Bearer alpha-read',
+      body: { productId: PROD_1, businessDate: '2026-12-20', policy: expiryPolicy },
+    });
+    assert.equal(intelRestored.status, 200);
+    assert.equal(intelRestored.body.data.projectionCompleteness.isComplete, true);
+    assert.equal(intelRestored.body.data.totals.staleProjectionCount, 0);
+    assert.equal(intelRestored.body.data.totals.totalAvailableQty, '9000');
   } finally {
     await srv.close();
   }

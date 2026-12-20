@@ -20,6 +20,7 @@ import {
   type InventoryMutationResult,
 } from '../../services/inventoryClient.ts';
 import { InventoryBalancesPanel } from './InventoryBalancesPanel.tsx';
+import { InventoryBatchesPanel } from './InventoryBatchesPanel.tsx';
 import { InventoryLedgerPanel } from './InventoryLedgerPanel.tsx';
 import { InventoryPostingPanel } from './InventoryPostingPanel.tsx';
 import {
@@ -28,10 +29,11 @@ import {
   StaleDataBanner,
 } from './inventoryUiHelpers.tsx';
 
-export type InventoryTabId = 'balances' | 'ledger' | 'post';
+export type InventoryTabId = 'balances' | 'batches' | 'ledger' | 'post';
 
 const INVENTORY_TABS: ReadonlyArray<{ readonly id: InventoryTabId; readonly label: string }> = [
   { id: 'balances', label: 'Balances & Reconciliation' },
+  { id: 'batches', label: 'Batches, FEFO & Expiry' },
   { id: 'ledger', label: 'Ledger & Reversals' },
   { id: 'post', label: 'Post Movements' },
 ];
@@ -87,13 +89,30 @@ export function InventoryView({
     if (firstProduct) {
       setLastCommittedProductId(firstProduct);
     }
+    const syncWarnings: string[] = [];
     if (result.projectionSync.status === 'failed') {
-      setStaleReason(
-        `A ledger transaction committed (${result.transaction.id}), but balance projection sync failed. Refresh reconciliation to verify current totals.`,
+      syncWarnings.push(
+        `product balance projection sync failed (${result.transaction.id})`,
       );
     } else if (result.projectionSync.status === 'not_configured') {
+      syncWarnings.push(
+        'product balance projection service is not configured on this server',
+      );
+    }
+
+    if (result.batchProjectionSync?.status === 'failed') {
+      syncWarnings.push(
+        `batch balance projection sync failed (${result.transaction.id})`,
+      );
+    } else if (result.batchProjectionSync?.status === 'not_configured') {
+      syncWarnings.push(
+        'batch balance projection service is not configured on this server',
+      );
+    }
+
+    if (syncWarnings.length > 0) {
       setStaleReason(
-        'Balance projection service is not configured on this server. Only ledger history reflects the latest committed transaction.',
+        `Ledger committed (NOT rolled back), but ${syncWarnings.join('; ')}. Refresh reconciliation to verify current totals.`,
       );
     } else {
       setStaleReason(null);
@@ -126,13 +145,14 @@ export function InventoryView({
     <div className="space-y-6">
       <header className="space-y-1.5 border-b border-slate-200 pb-4">
         <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">
-          Core Distribution · Phase 3.3
+          Core Distribution · Phase 3.3 / 3.4
         </p>
         <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">Inventory Core</h1>
         <p className="text-sm text-slate-600 max-w-3xl">
-          Immutable stock ledger, deterministic balance &amp; availability projections, full
-          transaction reversals, and read-only reconciliation. Non-production in-memory backend
-          adapters remain active until PostgreSQL persistence is provisioned.
+          Immutable stock ledger, deterministic balance &amp; batch projections, read-only FEFO
+          planning &amp; expiry intelligence, full transaction reversals, and reconciliation.
+          Non-production in-memory backend adapters remain active until PostgreSQL persistence is
+          provisioned; production authentication middleware is not yet wired.
         </p>
       </header>
 
@@ -188,6 +208,17 @@ export function InventoryView({
       >
         {activeTab === 'balances' && (
           <InventoryBalancesPanel
+            contextKey={contextKey}
+            clientOptions={clientOptions}
+            refreshSignal={refreshSignal}
+            initialProductId={lastCommittedProductId}
+            cache={cacheRef.current}
+            onAuthFailure={handleAuthFailure}
+            onRefreshRequested={handleManualRefresh}
+          />
+        )}
+        {activeTab === 'batches' && (
+          <InventoryBatchesPanel
             contextKey={contextKey}
             clientOptions={clientOptions}
             refreshSignal={refreshSignal}

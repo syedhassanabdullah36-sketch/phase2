@@ -54,6 +54,8 @@ import { ApiErrorCode } from '../../../../src/shared/api.ts';
 import {
   ExpiryBoundaryPolicy,
   type BatchId,
+  type BatchProjectionCompleteness,
+  type UnprojectedCommittedBatchRef,
 } from '../../../../src/shared/batchInventory.ts';
 import { validateIdentifier, type ProductId } from '../../../../src/shared/catalogue.ts';
 import type { UnitId } from '../../../../src/shared/catalogueTaxonomy.ts';
@@ -722,21 +724,182 @@ export function createInventoryRouter(options: InventoryRouterOptions): Router {
   }
 
   /**
-   * Read latest authoritative committed sequence for a product from the ledger
-   * tail so expiry staleness checks remain exact past 200 movements.
+   * Read authoritative P3.3 committed batch-leg coverage for a single
+   * `(tenantId, productId, batchId)` including reversals.
+   * Used by both M01 (per-batch freshness) and M02 (missing-projection
+   * completeness) without duplicating sequence tracking or reconstructing balances.
    */
-  async function getLatestProductSequence(
+  async function summarizeCommittedBatchLegs(
     ctx: AuthorizedInventoryContext,
     productId: ProductId,
-  ): Promise<string | null> {
-    const head = await ledgerService.listPostedMovements(ctx, { productId, limit: 1, offset: 0 });
-    if (head.total === 0) return null;
-    const tail = await ledgerService.listPostedMovements(ctx, {
+    batchId: BatchId,
+  ): Promise<{ readonly legCount: number; readonly latestCommittedSequence: string | null }> {
+    const legs = await ledgerService.getBatchLegsByBatchId(ctx, batchId);
+    let legCount = 0;
+    let maxSeq: bigint | null = null;
+    for (const leg of legs) {
+      if (leg.tenantId !== ctx.targetTenantId || leg.productId !== productId) continue;
+      legCount += 1;
+      const mv = await ledgerService.getPostedMovement(ctx, leg.movementId);
+      if (!mv || mv.sequence === null || !STRICT_UINT_PATTERN.test(mv.sequence)) continue;
+      const seq = BigInt(mv.sequence);
+      if (seq <= 0n) continue;
+      if (maxSeq === null || seq > maxSeq) {
+        maxSeq = seq;
+      }
+    }
+    return {
+      legCount,
+      latestCommittedSequence: maxSeq !== null ? maxSeq.toString() : null,
+    };
+  }
+
+  /**
+   * Collect any batchIds appearing in committed product ledger legs that are
+   * absent from `batchRepository.listBatchesByProduct` (defensive orphan check).
+   * Paginates past 200 movements to match authoritative ledger history.
+   */
+  async function findOrphanedLedgerBatchIds(
+    ctx: AuthorizedInventoryContext,
+    productId: ProductId,
+    registeredBatchIds: ReadonlySet<BatchId>,
+  ): Promise<readonly BatchId[]> {
+    const orphaned = new Set<BatchId>();
+    const pageSize = 200;
+    let offset = 0;
+    while (true) {
+      const page = await ledgerService.listPostedMovements(ctx, {
+        productId,
+        limit: pageSize,
+        offset,
+      });
+      for (const mv of page.items) {
+        const mvLegs = await ledgerService.getBatchLegsByMovementId(ctx, mv.id);
+        for (const leg of mvLegs) {
+          if (
+            leg.tenantId === ctx.targetTenantId &&
+            leg.productId === productId &&
+            !registeredBatchIds.has(leg.batchId)
+          ) {
+            orphaned.add(leg.batchId);
+          }
+        }
+      }
+      offset += page.items.length;
+      if (page.items.length === 0 || offset >= page.total) break;
+    }
+    return [...orphaned].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  }
+
+  /**
+   * Shared read-only batch dataset & projection-completeness loader used by both
+   * `POST /fefo/plan` and `POST /expiry/intelligence` (M01 & M02).
+   *
+   * Distinguishes legitimately unmoved registered batches (0 committed legs)
+   * from committed batches missing a projection (`MISSING_BATCH_PROJECTION`).
+   *
+   * NON-PRODUCTION READ BOUNDARY: in-memory repositories do not share an MVCC
+   * REPEATABLE READ snapshot across ledger, batch identity, and projection stores.
+   */
+  async function loadProjectedBatchDataset(
+    ctx: AuthorizedInventoryContext,
+    productId: ProductId,
+  ): Promise<{
+    readonly projectedEntries: readonly {
+      readonly batch: Awaited<ReturnType<NonNullable<typeof batchRepository>['listBatchesByProduct']>>[number];
+      readonly balance: NonNullable<Awaited<ReturnType<NonNullable<typeof batchProjectionService>['getBatchBalance']>>>;
+    }[];
+    readonly projectionCompleteness: BatchProjectionCompleteness;
+  }> {
+    const batches = await batchRepository!.listBatchesByProduct(ctx.targetTenantId, productId);
+    const registeredIds = new Set<BatchId>(batches.map((b) => b.identity.id));
+    const projectedEntries: Array<{
+      readonly batch: (typeof batches)[number];
+      readonly balance: NonNullable<
+        Awaited<ReturnType<NonNullable<typeof batchProjectionService>['getBatchBalance']>>
+      >;
+    }> = [];
+    const unprojectedCommittedBatches: UnprojectedCommittedBatchRef[] = [];
+
+    for (const batch of batches) {
+      const balance = await batchProjectionService!.getBatchBalance(
+        ctx,
+        productId,
+        batch.identity.id,
+      );
+      if (!balance) {
+        const legSummary = await summarizeCommittedBatchLegs(ctx, productId, batch.identity.id);
+        if (legSummary.legCount > 0) {
+          unprojectedCommittedBatches.push(
+            Object.freeze({
+              batchId: batch.identity.id,
+              batchNumber: batch.identity.batchNumber,
+              committedLegCount: legSummary.legCount,
+              latestCommittedSequence: legSummary.latestCommittedSequence,
+            }),
+          );
+        }
+        continue;
+      }
+      projectedEntries.push({ batch, balance });
+    }
+
+    unprojectedCommittedBatches.sort((a, b) =>
+      a.batchId < b.batchId ? -1 : a.batchId > b.batchId ? 1 : 0,
+    );
+    const orphanedLedgerBatchIds = await findOrphanedLedgerBatchIds(
+      ctx,
       productId,
-      limit: 1,
-      offset: head.total - 1,
-    });
-    return tail.items[0]?.sequence ?? null;
+      registeredIds,
+    );
+    const missingProjectionCount = unprojectedCommittedBatches.length;
+    const isComplete = missingProjectionCount === 0 && orphanedLedgerBatchIds.length === 0;
+
+    return {
+      projectedEntries,
+      projectionCompleteness: Object.freeze({
+        status: isComplete ? 'complete' : 'incomplete_missing_projection',
+        isComplete,
+        unprojectedCommittedBatches: Object.freeze(unprojectedCommittedBatches),
+        missingProjectionCount,
+        orphanedLedgerBatchIds: Object.freeze([...orphanedLedgerBatchIds]),
+      }),
+    };
+  }
+
+  /**
+   * Distinguish nonexistent batch identity, legitimately unmoved batch (0 legs),
+   * and committed batch missing its projection (`MISSING_BATCH_PROJECTION`).
+   */
+  async function throwMissingBatchProjectionOrNotFound(
+    ctx: AuthorizedInventoryContext,
+    productId: ProductId,
+    batchId: BatchId,
+    knownBatchExists: boolean,
+  ): Promise<never> {
+    if (!knownBatchExists && batchRepository) {
+      const batch = await batchRepository.getBatchById(ctx.targetTenantId, batchId);
+      if (!batch || batch.identity.productId !== productId) {
+        throw new InventoryError(InventoryErrorCode.NotFound, 'Batch record not found.');
+      }
+    }
+    const legSummary = await summarizeCommittedBatchLegs(ctx, productId, batchId);
+    if (legSummary.legCount > 0) {
+      throw new InventoryError(
+        InventoryErrorCode.NotFound,
+        `Committed ledger movements exist for batch "${batchId}", but no batch balance projection exists yet (MISSING_BATCH_PROJECTION).`,
+        {
+          reason: 'MISSING_BATCH_PROJECTION',
+          committedLegCount: legSummary.legCount,
+          latestCommittedSequence: legSummary.latestCommittedSequence,
+        },
+      );
+    }
+    throw new InventoryError(
+      InventoryErrorCode.NotFound,
+      'Batch exists with zero committed ledger movements; no batch balance projection exists.',
+      { reason: 'NO_COMMITTED_MOVEMENTS' },
+    );
   }
 
   function runRead<TData>(
@@ -1163,9 +1326,11 @@ export function createInventoryRouter(options: InventoryRouterOptions): Router {
           req.params.batchId as BatchId,
         );
         if (!balance) {
-          throw new InventoryError(
-            InventoryErrorCode.NotFound,
-            'No batch balance projection exists for this batch.',
+          await throwMissingBatchProjectionOrNotFound(
+            ctx,
+            productId,
+            req.params.batchId as BatchId,
+            false,
           );
         }
         sendSuccess(req, res, balance, 200);
@@ -1350,15 +1515,12 @@ export function createInventoryRouter(options: InventoryRouterOptions): Router {
         const businessTime = parseOptionalBusinessTime(body.businessTime);
         const policy = parseFefoPolicy(body.policy);
 
-        const batches = await batchRepository.listBatchesByProduct(ctx.targetTenantId, productId);
+        const { projectedEntries, projectionCompleteness } = await loadProjectedBatchDataset(
+          ctx,
+          productId,
+        );
         const candidates: FefoBatchCandidate[] = [];
-        for (const batch of batches) {
-          const balance = await batchProjectionService.getBatchBalance(
-            ctx,
-            productId,
-            batch.identity.id,
-          );
-          if (!balance) continue;
+        for (const { batch, balance } of projectedEntries) {
           const verifiedReceiptSequence = await deriveVerifiedReceiptSequence(
             ctx,
             batch.identity.id,
@@ -1375,6 +1537,7 @@ export function createInventoryRouter(options: InventoryRouterOptions): Router {
           ...(businessTime !== undefined ? { businessTime } : {}),
           policy,
           candidates,
+          projectionCompleteness,
         });
 
         sendSuccess(req, res, plan, 200);
@@ -1421,12 +1584,9 @@ export function createInventoryRouter(options: InventoryRouterOptions): Router {
         }
         const balance = await batchProjectionService.getBatchBalance(ctx, productId, batchId);
         if (!balance) {
-          throw new InventoryError(
-            InventoryErrorCode.NotFound,
-            'No batch balance projection exists for this batch.',
-          );
+          await throwMissingBatchProjectionOrNotFound(ctx, productId, batchId, true);
         }
-        const latestAuthoritativeProductSequence = await getLatestProductSequence(ctx, productId);
+        const legSummary = await summarizeCommittedBatchLegs(ctx, productId, batchId);
 
         const evaluation = evaluateBatchExpiry({
           principal: ctx.principal,
@@ -1436,8 +1596,8 @@ export function createInventoryRouter(options: InventoryRouterOptions): Router {
           policy,
           candidate: {
             batch,
-            balance,
-            latestAuthoritativeProductSequence,
+            balance: balance!,
+            latestAuthoritativeBatchSequence: legSummary.latestCommittedSequence,
           },
         });
 
@@ -1478,21 +1638,22 @@ export function createInventoryRouter(options: InventoryRouterOptions): Router {
         const businessTime = parseOptionalBusinessTime(body.businessTime);
         const policy = parseExpiryPolicy(body.policy);
 
-        const batches = await batchRepository.listBatchesByProduct(ctx.targetTenantId, productId);
-        const latestAuthoritativeProductSequence = await getLatestProductSequence(ctx, productId);
+        const { projectedEntries, projectionCompleteness } = await loadProjectedBatchDataset(
+          ctx,
+          productId,
+        );
 
         const candidates = [];
-        for (const batch of batches) {
-          const balance = await batchProjectionService.getBatchBalance(
+        for (const { batch, balance } of projectedEntries) {
+          const legSummary = await summarizeCommittedBatchLegs(
             ctx,
             productId,
             batch.identity.id,
           );
-          if (!balance) continue;
           candidates.push({
             batch,
             balance,
-            latestAuthoritativeProductSequence,
+            latestAuthoritativeBatchSequence: legSummary.latestCommittedSequence,
           });
         }
 
@@ -1503,6 +1664,7 @@ export function createInventoryRouter(options: InventoryRouterOptions): Router {
           ...(businessTime !== undefined ? { businessTime } : {}),
           policy,
           candidates,
+          projectionCompleteness,
         });
 
         sendSuccess(

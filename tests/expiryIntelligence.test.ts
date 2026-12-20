@@ -54,7 +54,7 @@ function makeCandidate(params: {
   readonly availableQty: string;
   readonly unavailableQty?: string;
   readonly lastProcessedSequence?: string | null;
-  readonly latestAuthoritativeProductSequence?: string | null;
+  readonly latestAuthoritativeBatchSequence?: string | null;
 }): ExpiryEvaluationCandidate {
   const tenantId = params.tenantId ?? TENANT_A;
   const unavailableQty = params.unavailableQty ?? '0';
@@ -109,7 +109,7 @@ function makeCandidate(params: {
   return {
     batch,
     balance,
-    latestAuthoritativeProductSequence: params.latestAuthoritativeProductSequence,
+    latestAuthoritativeBatchSequence: params.latestAuthoritativeBatchSequence,
   };
 }
 
@@ -314,31 +314,31 @@ test('expiry intelligence: stale projection flags, missing expiry, exact BigInt 
       expiryDate: '2026-12-19',
       availableQty: '2000',
       unavailableQty: '500',
-      lastProcessedSequence: '5',
-      latestAuthoritativeProductSequence: '5',
+      lastProcessedSequence: '1',
+      latestAuthoritativeBatchSequence: '1',
     }),
     makeCandidate({
       id: asBatchId('bat-up-stale'),
       expiryDate: '2027-01-05',
       availableQty: '3000',
       unavailableQty: '1000',
-      lastProcessedSequence: '3',
-      latestAuthoritativeProductSequence: '5',
+      lastProcessedSequence: '2',
+      latestAuthoritativeBatchSequence: '5',
     }),
     makeCandidate({
       id: asBatchId('bat-quar'),
       expiryDate: '2027-01-05',
       status: BatchLifecycleStatus.Quarantined,
       availableQty: '4000',
-      lastProcessedSequence: '5',
-      latestAuthoritativeProductSequence: '5',
+      lastProcessedSequence: '3',
+      latestAuthoritativeBatchSequence: '3',
     }),
     makeCandidate({
       id: asBatchId('bat-miss'),
       expiryDate: null,
       availableQty: '1500',
-      lastProcessedSequence: '5',
-      latestAuthoritativeProductSequence: '5',
+      lastProcessedSequence: '4',
+      latestAuthoritativeBatchSequence: '4',
     }),
   ];
   const snapshotBefore = JSON.stringify(candidates);
@@ -402,10 +402,114 @@ test('expiry intelligence: stale projection flags, missing expiry, exact BigInt 
   });
   assert.equal(report1.totals.fefoEligibleBatchCount, fefoPlan.allocations.length);
   assert.equal(report1.totals.fefoEligibleAvailableQty, fefoPlan.totalAllocatedQty);
+  assert.equal(report1.projectionCompleteness.status, 'unverified');
+  assert.equal(report1.projectionCompleteness.isComplete, false);
+  assert.equal(fefoPlan.projectionCompleteness.status, 'unverified');
+  assert.equal(fefoPlan.projectionCompleteness.isComplete, false);
   const fefoExcludedIds = new Set(fefoPlan.excludedBatches.map((e) => e.batchId));
   for (const ev of report1.evaluations) {
     assert.equal(!ev.factual.isFefoEligibleByExpiryAndStatus, fefoExcludedIds.has(ev.batchId));
   }
+});
+
+test('P3.4-I4 M01 (F04): missing, malformed, zero, ahead/corrupt, and unverifiable checkpoints fail safely', () => {
+  const policy = {
+    policyVersion: 'exp-pol-2026.1',
+    expiryBoundaryPolicy: ExpiryBoundaryPolicy.OnOrAfter,
+    expiryTrackingRequired: true,
+    nearExpiryThresholdDays: null,
+  };
+
+  // Missing checkpoint (null) with authoritative batch sequence
+  const nullChk = evaluateBatchExpiry({
+    principal: makePrincipal(),
+    tenantId: TENANT_A,
+    businessDate: '2026-12-19',
+    policy,
+    candidate: makeCandidate({
+      id: asBatchId('bat-f04-null'),
+      expiryDate: '2027-06-01',
+      availableQty: '1000',
+      lastProcessedSequence: null,
+      latestAuthoritativeBatchSequence: '5',
+    }),
+  });
+  assert.equal(nullChk.projectionReference.isStaleProjection, true);
+  assert.ok(nullChk.factual.dataQualityReasons.includes('MISSING_PROJECTION_CHECKPOINT'));
+
+  // Zero / malformed checkpoint with authoritative batch sequence
+  for (const badSeq of ['0', 'corrupt']) {
+    const badChk = evaluateBatchExpiry({
+      principal: makePrincipal(),
+      tenantId: TENANT_A,
+      businessDate: '2026-12-19',
+      policy,
+      candidate: makeCandidate({
+        id: asBatchId(`bat-f04-${badSeq}`),
+        expiryDate: '2027-06-01',
+        availableQty: '1000',
+        lastProcessedSequence: badSeq,
+        latestAuthoritativeBatchSequence: '5',
+      }),
+    });
+    assert.equal(badChk.projectionReference.isStaleProjection, true);
+    assert.ok(badChk.factual.dataQualityReasons.includes('MISSING_PROJECTION_CHECKPOINT'));
+  }
+
+  // Ahead/corrupt checkpoint (9 > 5) must NOT be treated as current
+  const aheadChk = evaluateBatchExpiry({
+    principal: makePrincipal(),
+    tenantId: TENANT_A,
+    businessDate: '2026-12-19',
+    policy,
+    candidate: makeCandidate({
+      id: asBatchId('bat-f04-ahead'),
+      expiryDate: '2027-06-01',
+      availableQty: '1000',
+      lastProcessedSequence: '9',
+      latestAuthoritativeBatchSequence: '5',
+    }),
+  });
+  assert.equal(aheadChk.projectionReference.isStaleProjection, true);
+  assert.ok(aheadChk.factual.dataQualityReasons.includes('STALE_PROJECTION_SEQUENCE'));
+
+  // Omitted authoritative sequence (undefined) or zero-leg batch (null) -> unverified (null)
+  for (const target of [undefined, null] as const) {
+    const unverified = evaluateBatchExpiry({
+      principal: makePrincipal(),
+      tenantId: TENANT_A,
+      businessDate: '2026-12-19',
+      policy,
+      candidate: makeCandidate({
+        id: asBatchId(`bat-f04-${target === undefined ? 'undef' : 'nulltgt'}`),
+        expiryDate: '2027-06-01',
+        availableQty: '1000',
+        lastProcessedSequence: '5',
+        latestAuthoritativeBatchSequence: target,
+      }),
+    });
+    assert.equal(unverified.projectionReference.isStaleProjection, null);
+    assert.equal(unverified.projectionReference.latestAuthoritativeBatchSequence, null);
+  }
+
+  // Invalid authoritative target ('0') fails closed with ValidationError
+  expectInvErr(
+    () =>
+      evaluateBatchExpiry({
+        principal: makePrincipal(),
+        tenantId: TENANT_A,
+        businessDate: '2026-12-19',
+        policy,
+        candidate: makeCandidate({
+          id: asBatchId('bat-f04-zero-tgt'),
+          expiryDate: '2027-06-01',
+          availableQty: '1000',
+          lastProcessedSequence: '1',
+          latestAuthoritativeBatchSequence: '0',
+        }),
+      }),
+    InventoryErrorCode.ValidationError,
+  );
 });
 
 test('quarantine/release safety assessment confirms mutation remains strictly blocked without workaround', () => {

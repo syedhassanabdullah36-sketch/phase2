@@ -29,9 +29,11 @@ import {
   ExpiryBoundaryPolicy,
   ExpiryClassification,
   resolveBusinessDateForTimezone,
+  UNVERIFIED_BATCH_PROJECTION_COMPLETENESS,
   validateBatchIdentifierStrict,
   validateIsoDateOnly,
   type BatchId,
+  type BatchProjectionCompleteness,
   type ProductBatchRecord,
 } from '../../../../src/shared/batchInventory.ts';
 import {
@@ -82,10 +84,11 @@ export interface ExpiryEvaluationCandidate {
   readonly batch: ProductBatchRecord;
   readonly balance: ProjectedBatchBalanceRecord;
   /**
-   * Optional latest committed authoritative product sequence for staleness
-   * verification against `balance.lastProcessedSequence`.
+   * Optional latest committed authoritative movement sequence specifically for
+   * THIS `(tenantId, productId, batchId)` (including reversals), never a
+   * product-wide tail sequence across sibling batches.
    */
-  readonly latestAuthoritativeProductSequence?: string | null;
+  readonly latestAuthoritativeBatchSequence?: string | null;
 }
 
 export interface ExpiryEvaluationRequest {
@@ -110,7 +113,7 @@ export interface ExpiryProjectionReference {
   readonly lastProcessedMovementId: string | null;
   readonly lastRebuildId: string | null;
   readonly isStaleProjection: boolean | null;
-  readonly latestAuthoritativeProductSequence: string | null;
+  readonly latestAuthoritativeBatchSequence: string | null;
 }
 
 export interface FactualBatchExpiryState {
@@ -190,6 +193,7 @@ export interface ExpiryIntelligenceReport {
   /** Null whenever `policy.nearExpiryThresholdDays` is unconfigured (`null`). */
   readonly nearExpirySummary: ExpiryQuantityBucketSummary | null;
   readonly evaluations: readonly BatchExpiryEvaluation[];
+  readonly projectionCompleteness: BatchProjectionCompleteness;
 }
 
 export interface QuarantineReleaseSafetyAssessment {
@@ -343,7 +347,7 @@ export function evaluateBatchExpiry(request: ExpiryEvaluationRequest): BatchExpi
   const businessDate = resolveBusinessDate(request);
   const policySnapshot = validatePolicy(request.policy);
 
-  const { batch, balance, latestAuthoritativeProductSequence } = request.candidate;
+  const { batch, balance } = request.candidate;
   if (!batch || !balance) {
     throw new InventoryError(
       InventoryErrorCode.ValidationError,
@@ -434,17 +438,23 @@ export function evaluateBatchExpiry(request: ExpiryEvaluationRequest): BatchExpi
     dataQualityReasons.push('MISSING_EXPIRY_DATE');
   }
   let isStaleProjection: boolean | null = null;
-  if (latestAuthoritativeProductSequence !== undefined && latestAuthoritativeProductSequence !== null) {
-    if (!POSITIVE_INT_PATTERN.test(latestAuthoritativeProductSequence)) {
+  const authoritativeBatchSeq = request.candidate.latestAuthoritativeBatchSequence;
+  if (authoritativeBatchSeq !== undefined && authoritativeBatchSeq !== null) {
+    if (!POSITIVE_INT_PATTERN.test(authoritativeBatchSeq) || BigInt(authoritativeBatchSeq) <= 0n) {
       throw new InventoryError(
         InventoryErrorCode.ValidationError,
-        `Invalid latestAuthoritativeProductSequence "${latestAuthoritativeProductSequence}".`,
+        `Invalid latestAuthoritativeBatchSequence "${authoritativeBatchSeq}".`,
       );
     }
-    if (balance.lastProcessedSequence === null || !POSITIVE_INT_PATTERN.test(balance.lastProcessedSequence)) {
+    if (
+      balance.lastProcessedSequence === null ||
+      !POSITIVE_INT_PATTERN.test(balance.lastProcessedSequence) ||
+      BigInt(balance.lastProcessedSequence) <= 0n
+    ) {
       dataQualityReasons.push('MISSING_PROJECTION_CHECKPOINT');
       isStaleProjection = true;
-    } else if (BigInt(balance.lastProcessedSequence) < BigInt(latestAuthoritativeProductSequence)) {
+    } else if (BigInt(balance.lastProcessedSequence) !== BigInt(authoritativeBatchSeq)) {
+      // Flags both lagging (checkpoint < committed) and ahead/corrupt (checkpoint > committed).
       dataQualityReasons.push('STALE_PROJECTION_SEQUENCE');
       isStaleProjection = true;
     } else {
@@ -532,7 +542,7 @@ export function evaluateBatchExpiry(request: ExpiryEvaluationRequest): BatchExpi
     lastProcessedMovementId: balance.lastProcessedMovementId,
     lastRebuildId: balance.lastRebuildId,
     isStaleProjection,
-    latestAuthoritativeProductSequence: latestAuthoritativeProductSequence ?? null,
+    latestAuthoritativeBatchSequence: authoritativeBatchSeq ?? null,
   });
 
   const factual: FactualBatchExpiryState = Object.freeze({
@@ -591,6 +601,8 @@ export function buildExpiryIntelligenceReport(params: {
   readonly businessTime?: { readonly instantIso: string; readonly timezone: string };
   readonly policy: ExpiryEvaluationPolicy;
   readonly candidates: readonly ExpiryEvaluationCandidate[];
+  /** Authoritative ledger-vs-projection completeness summary; defaults to `unverified` when omitted. */
+  readonly projectionCompleteness?: BatchProjectionCompleteness;
 }): ExpiryIntelligenceReport {
   authorizeReadIfPrincipalProvided(params.principal, params.tenantId);
   const businessDate = resolveBusinessDate(params);
@@ -740,6 +752,7 @@ export function buildExpiryIntelligenceReport(params: {
           })
         : null,
     evaluations: Object.freeze(evaluations),
+    projectionCompleteness: params.projectionCompleteness ?? UNVERIFIED_BATCH_PROJECTION_COMPLETENESS,
   });
 }
 

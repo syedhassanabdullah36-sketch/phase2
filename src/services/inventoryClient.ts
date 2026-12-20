@@ -22,6 +22,9 @@
 
 import {
   ApiErrorCode,
+  BatchLifecycleStatus,
+  ExpiryBoundaryPolicy,
+  ExpiryClassification,
   InventoryErrorCode,
   InventoryReferenceType,
   InventoryTransactionType,
@@ -32,13 +35,27 @@ import {
   scaledQuantityFromInteger,
   scaledQuantityToString,
   serializeScaledQuantity,
+  validateIsoDateOnly,
   type ApiResponse,
+  type BatchId,
+  type BatchLinkedMovementRef,
+  type BatchProjectionCompleteness,
+  type BatchProjectionCompletenessStatus,
+  type ProductBatchRecord,
   type ProductId,
   type StockBalanceRecord,
   type StockMovementId,
   type StockMovementRecord,
   type StockTransactionRecord,
+  type UnitId,
+  type UnprojectedCommittedBatchRef,
 } from '../shared/index.ts';
+
+export type {
+  BatchProjectionCompleteness,
+  BatchProjectionCompletenessStatus,
+  UnprojectedCommittedBatchRef,
+};
 import {
   RequestGuard,
   TenantScopedCache,
@@ -69,13 +86,96 @@ export interface ProjectionSyncOutcome {
   readonly error: string | null;
 }
 
+export interface BatchProjectionSyncOutcome {
+  readonly status: 'synced' | 'failed' | 'not_configured';
+  readonly syncedBatches: readonly { readonly productId: string; readonly batchId: string }[];
+  readonly error: string | null;
+}
+
 export interface InventoryMutationResult {
   readonly lifecycleStage: 'posted';
   readonly replayed: boolean;
   readonly transaction: StockTransactionRecord;
   readonly movements: readonly StockMovementRecord[];
+  /** Present on batch-linked postings (omitted/empty for unbatched P3.3 posts). */
+  readonly batchLegs?: readonly BatchLinkedMovementRef[];
   readonly eventPublishError: string | null;
   readonly projectionSync: ProjectionSyncOutcome;
+  /** Present strictly when batch legs were committed (omitted on unbatched P3.3 posts). */
+  readonly batchProjectionSync?: BatchProjectionSyncOutcome;
+}
+
+/**
+ * Explicit 6-state transaction lifecycle representation for P3.4.8 posting &
+ * reversal workflows. Never conflates failed projection sync with ledger
+ * rollback, and never hides uncertain network/5xx outcomes.
+ */
+export type MutationLifecycleState =
+  | 'not_submitted'
+  | 'pending'
+  | 'rejected_before_commit'
+  | 'committed_synced'
+  | 'committed_sync_incomplete'
+  | 'outcome_unknown';
+
+export interface ClassifiedMutationOutcome {
+  readonly state: MutationLifecycleState;
+  readonly summary: string;
+  readonly shouldRetainIdempotencyKey: boolean;
+}
+
+export function classifyCommittedMutation(result: InventoryMutationResult): ClassifiedMutationOutcome {
+  const productOk = result.projectionSync.status === 'synced';
+  const batchSync = result.batchProjectionSync;
+  const batchOk = batchSync === undefined || batchSync.status === 'synced';
+
+  if (productOk && batchOk) {
+    return {
+      state: 'committed_synced',
+      summary: result.replayed
+        ? 'Idempotent replay returned existing committed transaction; derived projections are synchronized.'
+        : 'Ledger transaction committed and derived projections are synchronized.',
+      shouldRetainIdempotencyKey: false,
+    };
+  }
+
+  return {
+    state: 'committed_sync_incomplete',
+    summary:
+      'Ledger transaction committed authoritatively (NOT rolled back), but derived projection synchronization failed or is unconfigured. Do not re-post; verify via reconciliation.',
+    shouldRetainIdempotencyKey: false,
+  };
+}
+
+export function classifyMutationFailure(err: unknown): ClassifiedMutationOutcome {
+  if (err instanceof InventoryApiError) {
+    if (
+      err.apiCode === 'NETWORK_ERROR' ||
+      err.apiCode === 'ABORTED' ||
+      err.statusCode === 0 ||
+      err.statusCode >= 500 && err.statusCode !== 501
+    ) {
+      return {
+        state: 'outcome_unknown',
+        summary:
+          'Transaction outcome is unknown (connection lost, timed out, or server error). Do NOT assume it failed and do NOT start a new operation yet — verify ledger history or retry safely with the same Idempotency-Key.',
+        shouldRetainIdempotencyKey: true,
+      };
+    }
+
+    return {
+      state: 'rejected_before_commit',
+      summary: formatInventoryErrorMessage(err),
+      shouldRetainIdempotencyKey: err.statusCode !== 409,
+    };
+  }
+
+  return {
+    state: 'outcome_unknown',
+    summary:
+      'Transaction outcome is unknown due to an unexpected client or transport failure. Verify ledger history before creating a new operation.',
+    shouldRetainIdempotencyKey: true,
+  };
 }
 
 export interface ProjectedStockBalanceDto extends StockBalanceRecord {
@@ -158,12 +258,20 @@ export interface InventoryClientResponse<TData> {
   readonly requestId?: string;
 }
 
+export interface BatchLegAllocationDto {
+  readonly batchId: string;
+  /** Strictly positive scaled integer string (QUANTITY_SCALE = 1000). */
+  readonly quantity: string;
+}
+
 export interface InventoryMovementLineDto {
   readonly productId: string;
   readonly baseUnitId: string;
   /** Strictly positive scaled integer string (QUANTITY_SCALE = 1000). */
   readonly quantity: string;
   readonly bucket?: StockBucket;
+  /** Optional batch allocations whose exact BigInt sum must equal `quantity`. */
+  readonly batchAllocations?: readonly BatchLegAllocationDto[];
 }
 
 export interface InventoryAdjustmentLineDto extends InventoryMovementLineDto {
@@ -359,10 +467,66 @@ export function formatInventoryErrorMessage(err: unknown): string {
     case 'NETWORK_ERROR':
       return `Network error reaching Inventory API: ${err.message}`;
     case 'ABORTED':
-      return 'Request was cancelled.';
+      return 'Request was cancelled or timed out before a response was received.';
     default:
+      if (err.statusCode === 422) {
+        return err.message || 'The request was rejected due to invalid data (HTTP 422).';
+      }
       return err.message;
   }
+}
+
+/**
+ * Pure format check reusing `validateIsoDateOnly` (no UTC/local Date parsing).
+ */
+export function validateBusinessDateInput(
+  raw: string,
+  fieldLabel = 'Business date',
+): { readonly valid: true; readonly date: string } | { readonly valid: false; readonly message: string } {
+  const trimmed = raw.trim();
+  const res = validateIsoDateOnly(trimmed, fieldLabel);
+  if (!res.valid) {
+    return { valid: false, message: res.message };
+  }
+  return { valid: true, date: res.value };
+}
+
+/**
+ * Pure pre-submit form validation verifying that entered batch allocation
+ * quantities sum exactly (BigInt) to the entered line quantity.
+ * Server remains strictly authoritative for all balance/allocation checks.
+ */
+export function validateDraftBatchAllocationsSum(
+  lineQuantityScaled: string,
+  allocationScaledQuantities: readonly string[],
+): { readonly valid: true } | { readonly valid: false; readonly message: string } {
+  if (allocationScaledQuantities.length === 0) {
+    return { valid: true };
+  }
+  if (allocationScaledQuantities.length > 100) {
+    return {
+      valid: false,
+      message: 'Batch allocations cannot exceed 100 entries per movement line.',
+    };
+  }
+  let sum = 0n;
+  for (const qty of allocationScaledQuantities) {
+    if (!/^\d+$/.test(qty) || BigInt(qty) <= 0n) {
+      return { valid: false, message: 'Each batch allocation quantity must be a strictly positive integer.' };
+    }
+    sum += BigInt(qty);
+  }
+  if (!/^\d+$/.test(lineQuantityScaled)) {
+    return { valid: false, message: 'Line quantity must be valid before checking batch allocations.' };
+  }
+  const lineQty = BigInt(lineQuantityScaled);
+  if (sum !== lineQty) {
+    return {
+      valid: false,
+      message: `Pre-submit check: batch allocation sum (${formatScaledInventoryQuantity(sum.toString())}) must equal line quantity (${formatScaledInventoryQuantity(lineQty.toString())}).`,
+    };
+  }
+  return { valid: true };
 }
 
 function buildQuery(paramsObj: Record<string, string | number | undefined>): string {
@@ -615,6 +779,471 @@ export function getInventoryReconciliation(productId: string, options?: Inventor
   return requestInventoryJson<ProductReconciliationReportDto>(
     `/api/inventory/reconciliation/${encodeURIComponent(productId)}`,
     { method: 'GET' },
+    options,
+  );
+}
+
+// ============================================================================
+// 4. Read-Only Batch Identity, Balances, Traceability & Reconciliation (P3.4.7)
+//    (Batch projection repair & quarantine/release mutations intentionally omitted.)
+// ============================================================================
+
+export interface BatchListResponseDto {
+  readonly productId: ProductId;
+  readonly items: readonly ProductBatchRecord[];
+  readonly total: number;
+}
+
+export interface ProjectedBatchBalanceDto {
+  readonly tenantId: string;
+  readonly productId: ProductId;
+  readonly batchId: BatchId;
+  readonly baseUnitId: UnitId;
+  /** Non-negative scaled integer string (QUANTITY_SCALE = 1000). */
+  readonly availableQty: string;
+  /** Non-negative scaled integer string (QUANTITY_SCALE = 1000). */
+  readonly unavailableQty: string;
+  /** Derived exact BigInt sum: availableQty + unavailableQty. */
+  readonly onHandQty: string;
+  readonly projectionName: string;
+  readonly projectionSchemaVersion: number;
+  readonly lastProcessedMovementId: StockMovementId | null;
+  readonly lastProcessedSequence: string | null;
+  readonly lastTransactionId: string | null;
+  readonly processedMovementCount: number;
+  readonly lastRebuildId: string | null;
+  readonly lastRebuildSourceMaxSequence: string | null;
+  readonly lastRepairReason: string | null;
+  readonly version: number;
+  readonly updatedAt: string;
+  readonly updatedBy: string;
+}
+
+export interface BatchBalanceListResponseDto {
+  readonly productId: ProductId;
+  readonly items: readonly ProjectedBatchBalanceDto[];
+  readonly total: number;
+}
+
+export interface BatchLegsResponseDto {
+  readonly batchId?: BatchId;
+  readonly transactionId?: string;
+  readonly movementId?: StockMovementId;
+  readonly items: readonly BatchLinkedMovementRef[];
+  readonly total: number;
+}
+
+export type BatchReconciliationDiscrepancyCode =
+  | 'MISSING_BATCH_PROJECTION'
+  | 'UNEXPECTED_BATCH_PROJECTION'
+  | 'MISSING_MOVEMENTS'
+  | 'DUPLICATE_PROCESSING'
+  | 'UNEXPECTED_MOVEMENT'
+  | 'BUCKET_MISMATCH_AVAILABLE'
+  | 'BUCKET_MISMATCH_UNAVAILABLE'
+  | 'ON_HAND_MISMATCH'
+  | 'INVALID_NEGATIVE_QUANTITY'
+  | 'INVALID_CHECKPOINT'
+  | 'STALE_CHECKPOINT'
+  | 'SEQUENCE_GAP'
+  | 'IDENTITY_MISMATCH'
+  | 'PROJECTION_VERSION_MISMATCH'
+  | 'PRODUCT_PROJECTION_MISSING'
+  | 'AGGREGATE_AVAILABLE_MISMATCH'
+  | 'AGGREGATE_UNAVAILABLE_MISMATCH'
+  | 'AGGREGATE_ON_HAND_MISMATCH'
+  | 'UNBATCHED_MOVEMENT_VARIANCE';
+
+export interface BatchReconciliationDiscrepancyDto {
+  readonly code: BatchReconciliationDiscrepancyCode;
+  readonly tenantId: string;
+  readonly productId: ProductId;
+  readonly batchId: BatchId | null;
+  readonly movementId: StockMovementId | null;
+  readonly message: string;
+  readonly expected: string | null;
+  readonly actual: string | null;
+  /** Exact BigInt difference string (`actual - expected`) when numeric. */
+  readonly difference: string | null;
+}
+
+export interface BatchReconciliationReportDto {
+  readonly ok: boolean;
+  readonly tenantId: string;
+  readonly productId: ProductId;
+  readonly batchId: BatchId;
+  readonly checkedAt: string;
+  readonly projectionSchemaVersion: number | null;
+  readonly ledgerLegCount: number;
+  readonly ledgerMaxSequence: string | null;
+  readonly ledgerAvailableQty: string;
+  readonly ledgerUnavailableQty: string;
+  readonly ledgerOnHandQty: string;
+  readonly projectionMovementCount: number | null;
+  readonly projectionLastSequence: string | null;
+  readonly projectionAvailableQty: string | null;
+  readonly projectionUnavailableQty: string | null;
+  readonly projectionOnHandQty: string | null;
+  readonly discrepancies: readonly BatchReconciliationDiscrepancyDto[];
+}
+
+export interface AggregateProductBatchReconciliationReportDto {
+  readonly ok: boolean;
+  readonly tenantId: string;
+  readonly productId: ProductId;
+  readonly checkedAt: string;
+  readonly batchCount: number;
+  readonly unbatchedMovementCount: number;
+  readonly batchSumAvailableQty: string;
+  readonly batchSumUnavailableQty: string;
+  readonly batchSumOnHandQty: string;
+  readonly ledgerProductAvailableQty: string;
+  readonly ledgerProductUnavailableQty: string;
+  readonly ledgerProductOnHandQty: string;
+  readonly productProjectionAvailableQty: string | null;
+  readonly productProjectionUnavailableQty: string | null;
+  readonly productProjectionOnHandQty: string | null;
+  readonly batchReports: readonly BatchReconciliationReportDto[];
+  readonly discrepancies: readonly BatchReconciliationDiscrepancyDto[];
+}
+
+export function listProductBatches(productId: string, options?: InventoryClientOptions) {
+  const qs = buildQuery({ productId: productId.trim() });
+  return requestInventoryJson<BatchListResponseDto>(
+    `/api/inventory/batches${qs}`,
+    { method: 'GET' },
+    options,
+  );
+}
+
+export function getBatchRecord(batchId: string, options?: InventoryClientOptions) {
+  return requestInventoryJson<ProductBatchRecord>(
+    `/api/inventory/batches/${encodeURIComponent(batchId)}`,
+    { method: 'GET' },
+    options,
+  );
+}
+
+export function getBatchBalance(
+  batchId: string,
+  productId: string,
+  options?: InventoryClientOptions,
+) {
+  const qs = buildQuery({ productId: productId.trim() });
+  return requestInventoryJson<ProjectedBatchBalanceDto>(
+    `/api/inventory/batches/${encodeURIComponent(batchId)}/balance${qs}`,
+    { method: 'GET' },
+    options,
+  );
+}
+
+export function getBatchMovements(batchId: string, options?: InventoryClientOptions) {
+  return requestInventoryJson<BatchLegsResponseDto>(
+    `/api/inventory/batches/${encodeURIComponent(batchId)}/movements`,
+    { method: 'GET' },
+    options,
+  );
+}
+
+export function getBatchReconciliation(
+  batchId: string,
+  productId: string,
+  options?: InventoryClientOptions,
+) {
+  const qs = buildQuery({ productId: productId.trim() });
+  return requestInventoryJson<BatchReconciliationReportDto>(
+    `/api/inventory/batches/${encodeURIComponent(batchId)}/reconciliation${qs}`,
+    { method: 'GET' },
+    options,
+  );
+}
+
+export function getTransactionBatchLegs(transactionId: string, options?: InventoryClientOptions) {
+  return requestInventoryJson<BatchLegsResponseDto>(
+    `/api/inventory/transactions/${encodeURIComponent(transactionId)}/batch-legs`,
+    { method: 'GET' },
+    options,
+  );
+}
+
+export function getMovementBatchLegs(movementId: string, options?: InventoryClientOptions) {
+  return requestInventoryJson<BatchLegsResponseDto>(
+    `/api/inventory/movements/${encodeURIComponent(movementId)}/batch-legs`,
+    { method: 'GET' },
+    options,
+  );
+}
+
+export function listProductBatchBalances(productId: string, options?: InventoryClientOptions) {
+  return requestInventoryJson<BatchBalanceListResponseDto>(
+    `/api/inventory/products/${encodeURIComponent(productId)}/batch-balances`,
+    { method: 'GET' },
+    options,
+  );
+}
+
+export function getProductBatchReconciliation(
+  productId: string,
+  options?: InventoryClientOptions,
+) {
+  return requestInventoryJson<AggregateProductBatchReconciliationReportDto>(
+    `/api/inventory/products/${encodeURIComponent(productId)}/batch-reconciliation`,
+    { method: 'GET' },
+    options,
+  );
+}
+
+// ============================================================================
+// 5. Read-Only FEFO Planning & Expiry Evaluation / Intelligence (P3.4.7)
+//    Pure read-only POST queries — NO Idempotency-Key required, ZERO mutations.
+// ============================================================================
+
+export type FefoExclusionReasonCode =
+  | 'BATCH_QUARANTINED'
+  | 'BATCH_BLOCKED'
+  | 'BATCH_ARCHIVED'
+  | 'BATCH_EXPIRED'
+  | 'MISSING_EXPIRY_DATE'
+  | 'UNAVAILABLE_ONLY_STOCK'
+  | 'ZERO_AVAILABLE_STOCK';
+
+export interface ExplicitBusinessTimeDto {
+  readonly instantIso: string;
+  readonly timezone: string;
+}
+
+export interface FefoAllocationPolicyDto {
+  readonly expiryBoundaryPolicy: ExpiryBoundaryPolicy;
+  readonly expiryTrackingRequired: boolean;
+}
+
+export interface FefoPlanRequestDto {
+  readonly productId: string;
+  /** Strictly positive scaled integer string (QUANTITY_SCALE = 1000). */
+  readonly requestedQuantity: string;
+  readonly baseUnitId?: string;
+  readonly businessDate?: string;
+  readonly businessTime?: ExplicitBusinessTimeDto;
+  readonly policy: FefoAllocationPolicyDto;
+}
+
+export interface FefoBatchAllocationLineDto {
+  readonly rank: number;
+  readonly batchId: BatchId;
+  readonly batchNumber: string;
+  readonly baseUnitId: UnitId;
+  readonly expiryDate: string | null;
+  readonly verifiedReceiptSequence: string;
+  readonly availableBeforeQty: string;
+  readonly allocatedQty: string;
+  readonly availableAfterPlannedQty: string;
+}
+
+export interface FefoExcludedBatchDto {
+  readonly batchId: BatchId;
+  readonly batchNumber: string;
+  readonly expiryDate: string | null;
+  readonly lifecycleStatus: BatchLifecycleStatus;
+  readonly availableQty: string;
+  readonly unavailableQty: string;
+  readonly reasons: readonly FefoExclusionReasonCode[];
+}
+
+export interface FefoAllocationPlanDto {
+  readonly tenantId: string;
+  readonly productId: ProductId;
+  readonly baseUnitId: UnitId | null;
+  readonly businessDate: string;
+  readonly expiryBoundaryPolicy: ExpiryBoundaryPolicy;
+  readonly expiryTrackingRequired: boolean;
+  readonly requestedQty: string;
+  readonly totalAllocatedQty: string;
+  readonly remainingUnallocatedQty: string;
+  readonly status: 'allocated' | 'insufficient_stock';
+  readonly isPartialPlan: boolean;
+  readonly partialIssueAuthorized: false;
+  readonly hasShortfall: boolean;
+  readonly allocations: readonly FefoBatchAllocationLineDto[];
+  readonly excludedBatches: readonly FefoExcludedBatchDto[];
+  readonly projectionCompleteness: BatchProjectionCompleteness;
+}
+
+export type ExpiryEvaluationReasonCode =
+  | 'BATCH_EXPIRED'
+  | 'BATCH_QUARANTINED'
+  | 'BATCH_BLOCKED'
+  | 'BATCH_ARCHIVED'
+  | 'MISSING_EXPIRY_DATE'
+  | 'UNAVAILABLE_ONLY_STOCK'
+  | 'ZERO_AVAILABLE_STOCK';
+
+export type ExpiryDataQualityReasonCode =
+  | 'MISSING_EXPIRY_DATE'
+  | 'STALE_PROJECTION_SEQUENCE'
+  | 'MISSING_PROJECTION_CHECKPOINT';
+
+export interface ExpiryEvaluationPolicyDto {
+  readonly policyVersion: string;
+  readonly expiryBoundaryPolicy: ExpiryBoundaryPolicy;
+  readonly expiryTrackingRequired: boolean;
+  /** Must be null when unconfigured — never invent a default threshold. */
+  readonly nearExpiryThresholdDays: number | null;
+}
+
+export interface ExpiryEvaluateRequestDto {
+  readonly productId: string;
+  readonly batchId: string;
+  readonly businessDate?: string;
+  readonly businessTime?: ExplicitBusinessTimeDto;
+  readonly policy: ExpiryEvaluationPolicyDto;
+}
+
+export interface ExpiryIntelligenceRequestDto {
+  readonly productId: string;
+  readonly businessDate?: string;
+  readonly businessTime?: ExplicitBusinessTimeDto;
+  readonly policy: ExpiryEvaluationPolicyDto;
+}
+
+export interface ExpiryProjectionReferenceDto {
+  readonly projectionName: string;
+  readonly projectionSchemaVersion: number;
+  readonly version: number;
+  readonly lastProcessedSequence: string | null;
+  readonly lastProcessedMovementId: string | null;
+  readonly lastRebuildId: string | null;
+  readonly isStaleProjection: boolean | null;
+  readonly latestAuthoritativeBatchSequence: string | null;
+}
+
+export interface FactualBatchExpiryStateDto {
+  readonly expiryDate: string | null;
+  readonly manufacturingDate: string | null;
+  readonly businessDate: string;
+  readonly daysUntilExpiry: number | null;
+  readonly isExpired: boolean;
+  readonly missingExpiry: boolean;
+  readonly expiryTrackingRequired: boolean;
+  readonly lifecycleStatus: BatchLifecycleStatus;
+  readonly availableQty: string;
+  readonly unavailableQty: string;
+  readonly onHandQty: string;
+  readonly isFefoEligibleByExpiryAndStatus: boolean;
+  readonly exclusionReasons: readonly ExpiryEvaluationReasonCode[];
+  readonly dataQualityReasons: readonly ExpiryDataQualityReasonCode[];
+}
+
+export interface BusinessExpiryRiskClassificationDto {
+  readonly status: 'configured' | 'threshold_not_configured' | 'not_applicable';
+  readonly classification: ExpiryClassification | null;
+  readonly nearExpiryThresholdDays: number | null;
+  readonly note: string;
+}
+
+export interface BatchExpiryEvaluationDto {
+  readonly tenantId: string;
+  readonly productId: ProductId;
+  readonly batchId: BatchId;
+  readonly batchNumber: string;
+  readonly baseUnitId: UnitId;
+  readonly businessDate: string;
+  readonly policySnapshot: ExpiryEvaluationPolicyDto;
+  readonly projectionReference: ExpiryProjectionReferenceDto;
+  readonly factual: FactualBatchExpiryStateDto;
+  readonly riskClassification: BusinessExpiryRiskClassificationDto;
+  readonly evaluationDigest: string;
+}
+
+export interface ExpiryQuantityBucketSummaryDto {
+  readonly batchCount: number;
+  readonly availableQty: string;
+  readonly unavailableQty: string;
+  readonly onHandQty: string;
+}
+
+export interface UpcomingExpiryBucketDto {
+  readonly expiryDate: string;
+  readonly daysUntilExpiry: number;
+  readonly batchCount: number;
+  readonly availableQty: string;
+  readonly unavailableQty: string;
+  readonly onHandQty: string;
+}
+
+export interface QuarantineReleaseSafetyAssessmentDto {
+  readonly mutationSupported: false;
+  readonly status: 'blocked';
+  readonly blockers: readonly string[];
+  readonly requiredApprovals: readonly string[];
+  readonly alternativeWorkaroundPermitted: false;
+}
+
+export interface ExpiryIntelligenceReportDto {
+  readonly tenantId: string;
+  readonly businessDate: string;
+  readonly policySnapshot: ExpiryEvaluationPolicyDto;
+  readonly totals: {
+    readonly evaluatedBatchCount: number;
+    readonly totalAvailableQty: string;
+    readonly totalUnavailableQty: string;
+    readonly totalOnHandQty: string;
+    readonly staleProjectionCount: number;
+    readonly fefoEligibleBatchCount: number;
+    readonly fefoEligibleAvailableQty: string;
+  };
+  readonly expired: ExpiryQuantityBucketSummaryDto;
+  readonly missingExpiry: ExpiryQuantityBucketSummaryDto;
+  readonly upcomingByExpiryDate: readonly UpcomingExpiryBucketDto[];
+  readonly nearExpirySummary: ExpiryQuantityBucketSummaryDto | null;
+  readonly evaluations: readonly BatchExpiryEvaluationDto[];
+  readonly projectionCompleteness: BatchProjectionCompleteness;
+}
+
+export interface ExpiryIntelligenceResponseDto extends ExpiryIntelligenceReportDto {
+  readonly quarantineReleaseSafety: QuarantineReleaseSafetyAssessmentDto;
+}
+
+export function planFefoAllocationPreview(
+  input: FefoPlanRequestDto,
+  options?: InventoryClientOptions,
+) {
+  return requestInventoryJson<FefoAllocationPlanDto>(
+    '/api/inventory/fefo/plan',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+    options,
+  );
+}
+
+export function evaluateBatchExpiryPreview(
+  input: ExpiryEvaluateRequestDto,
+  options?: InventoryClientOptions,
+) {
+  return requestInventoryJson<BatchExpiryEvaluationDto>(
+    '/api/inventory/expiry/evaluate',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+    options,
+  );
+}
+
+export function getProductExpiryIntelligence(
+  input: ExpiryIntelligenceRequestDto,
+  options?: InventoryClientOptions,
+) {
+  return requestInventoryJson<ExpiryIntelligenceResponseDto>(
+    '/api/inventory/expiry/intelligence',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    },
     options,
   );
 }

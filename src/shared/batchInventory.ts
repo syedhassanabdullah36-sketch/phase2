@@ -100,6 +100,39 @@ export enum ExpiryBoundaryPolicy {
   After = 'after',
 }
 
+/**
+ * Shared read-only projection dataset completeness contract (P3.4-I4 / M02).
+ * Distinguishes verified complete coverage from missing projections for
+ * ledger-committed batches and unverified pure-unit invocations.
+ */
+export type BatchProjectionCompletenessStatus =
+  | 'complete'
+  | 'incomplete_missing_projection'
+  | 'unverified';
+
+export interface UnprojectedCommittedBatchRef {
+  readonly batchId: BatchId;
+  readonly batchNumber: string;
+  readonly committedLegCount: number;
+  readonly latestCommittedSequence: string | null;
+}
+
+export interface BatchProjectionCompleteness {
+  readonly status: BatchProjectionCompletenessStatus;
+  readonly isComplete: boolean;
+  readonly unprojectedCommittedBatches: readonly UnprojectedCommittedBatchRef[];
+  readonly missingProjectionCount: number;
+  readonly orphanedLedgerBatchIds: readonly BatchId[];
+}
+
+export const UNVERIFIED_BATCH_PROJECTION_COMPLETENESS: BatchProjectionCompleteness = Object.freeze({
+  status: 'unverified',
+  isComplete: false,
+  unprojectedCommittedBatches: Object.freeze([]),
+  missingProjectionCount: 0,
+  orphanedLedgerBatchIds: Object.freeze([]),
+});
+
 export enum BatchErrorCode {
   ValidationError = 'BATCH_VALIDATION_ERROR',
   TenantMismatch = 'BATCH_TENANT_MISMATCH',

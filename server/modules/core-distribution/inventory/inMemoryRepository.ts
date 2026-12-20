@@ -91,9 +91,21 @@ function deepFreezeMovement(mv: StockMovementRecord): StockMovementRecord {
         }),
       })
     : null;
+  const warehouseAttribution = mv.warehouseAttribution
+    ? mv.warehouseAttribution.mode === 'attributed'
+      ? Object.freeze({
+          mode: 'attributed' as const,
+          warehouseRef: Object.freeze({
+            tenantId: mv.warehouseAttribution.warehouseRef.tenantId,
+            warehouseId: mv.warehouseAttribution.warehouseRef.warehouseId,
+          }),
+        })
+      : Object.freeze({ mode: 'legacy_unassigned' as const, warehouseRef: null })
+    : undefined;
   return Object.freeze({
     ...mv,
     packagingTrace: trace,
+    ...(warehouseAttribution !== undefined ? { warehouseAttribution } : {}),
   });
 }
 

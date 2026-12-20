@@ -21,9 +21,11 @@ import {
   diffIsoDateDays,
   ExpiryBoundaryPolicy,
   resolveBusinessDateForTimezone,
+  UNVERIFIED_BATCH_PROJECTION_COMPLETENESS,
   validateBatchIdentifierStrict,
   validateIsoDateOnly,
   type BatchId,
+  type BatchProjectionCompleteness,
   type ProductBatchRecord,
 } from '../../../../src/shared/batchInventory.ts';
 import {
@@ -82,6 +84,8 @@ export interface FefoAllocationRequest {
   };
   readonly policy: FefoAllocationPolicy;
   readonly candidates: readonly FefoBatchCandidate[];
+  /** Authoritative ledger-vs-projection completeness summary; defaults to `unverified` when omitted. */
+  readonly projectionCompleteness?: BatchProjectionCompleteness;
 }
 
 export interface FefoBatchAllocationLine {
@@ -128,6 +132,7 @@ export interface FefoAllocationPlan {
   readonly hasShortfall: boolean;
   readonly allocations: readonly FefoBatchAllocationLine[];
   readonly excludedBatches: readonly FefoExcludedBatch[];
+  readonly projectionCompleteness: BatchProjectionCompleteness;
 }
 
 const VALID_LIFECYCLE_STATUSES = new Set<string>(Object.values(BatchLifecycleStatus));
@@ -536,5 +541,6 @@ export function planFefoAllocation(request: FefoAllocationRequest): FefoAllocati
     hasShortfall: isInsufficient,
     allocations: Object.freeze(allocations),
     excludedBatches: Object.freeze(excluded),
+    projectionCompleteness: request.projectionCompleteness ?? UNVERIFIED_BATCH_PROJECTION_COMPLETENESS,
   });
 }

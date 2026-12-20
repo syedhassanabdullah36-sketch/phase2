@@ -9,3 +9,5 @@ export * from './catalogue.ts';
 export * from './catalogueTaxonomy.ts';
 export * from './inventory.ts';
 export * from './batchInventory.ts';
+export * from './inventoryReservation.ts';
+export * from './warehouse.ts';

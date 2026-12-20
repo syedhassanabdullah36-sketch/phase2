@@ -55,6 +55,7 @@ import {
   StockMovementDirection,
   StockMovementType,
   validateMovementRecord,
+  validateMovementWarehouseAttribution,
   validateOpeningStockEligibility,
   validatePackagingSnapshotForMovement,
   validatePositiveMovementQuantity,
@@ -62,10 +63,12 @@ import {
   validateTransactionRecord,
   validateTransactionWithMovements,
   validateTrustedProductBaseUnit,
+  resolveMovementWarehouseAttribution,
   type InventoryEventType,
   type InventoryPostingId,
   type InventoryTransactionId,
   type MovementPackagingTrace,
+  type MovementWarehouseAttribution,
   type StockMovementId,
   type StockMovementRecord,
   type StockTransactionRecord,
@@ -123,6 +126,11 @@ export interface LedgerMovementLineInput {
   readonly packagingTrace?: MovementPackagingTrace | null;
   /** Optional batch allocations whose exact BigInt sum must equal `quantity`. */
   readonly batchAllocations?: readonly BatchLegAllocationInput[];
+  /**
+   * Optional future-facing warehouse attribution (P3.6.4).
+   * Attributed stock posting is currently disabled (`WAREHOUSE_POSTING_DISABLED`).
+   */
+  readonly warehouseAttribution?: MovementWarehouseAttribution;
 }
 
 export interface LedgerAdjustmentLineInput extends LedgerMovementLineInput {
@@ -160,6 +168,8 @@ export interface PostReversalInput {
   readonly originalTransactionId: InventoryTransactionId;
   readonly reason: string;
   readonly referenceId?: string | null;
+  /** Optional explicit warehouse attribution; must match original movement exactly (P3.6.4). */
+  readonly warehouseAttribution?: MovementWarehouseAttribution;
 }
 
 export interface LedgerPostingResult {
@@ -259,6 +269,7 @@ interface PlannedLeg {
   readonly quantity: string;
   readonly packagingTrace: MovementPackagingTrace | null;
   readonly batchAllocations?: readonly BatchLegAllocationInput[];
+  readonly warehouseAttribution?: MovementWarehouseAttribution;
 }
 
 interface VerifiedBatchAllocation {
@@ -597,6 +608,33 @@ export class StockLedgerService {
 
     const auth = this.authorize(params.ctx, params.requiredPermission, true);
     this.validateLinesNotEmpty(params.plannedLines);
+
+    // P3.6.4 Critical Posting Restriction: validate optional warehouse attribution
+    // and strictly block warehouse-attributed stock posting until warehouse-level
+    // balance, projection, and availability safeguards exist.
+    for (let i = 0; i < params.plannedLines.length; i += 1) {
+      const whAttr = params.plannedLines[i].warehouseAttribution;
+      if (whAttr !== undefined) {
+        const whRes = validateMovementWarehouseAttribution(
+          whAttr,
+          auth.tenantId,
+          `lines[${i}].warehouseAttribution`,
+        );
+        if (!whRes.valid) {
+          throw new InventoryError(whRes.code, whRes.message, whRes.details);
+        }
+        if (whRes.value.mode === 'attributed') {
+          throw new InventoryError(
+            InventoryErrorCode.WarehousePostingDisabled,
+            'Warehouse-attributed stock posting is disabled until warehouse-specific balance, projection, and availability safeguards are implemented.',
+            {
+              lineIndex: i,
+              warehouseId: whRes.value.warehouseRef.warehouseId,
+            },
+          );
+        }
+      }
+    }
 
     const scopedIdemKey = buildInventoryIdempotencyKey(
       auth.tenantId,
@@ -1152,6 +1190,7 @@ export class StockLedgerService {
       quantity: line.quantity,
       packagingTrace: line.packagingTrace ?? null,
       batchAllocations: line.batchAllocations,
+      warehouseAttribution: line.warehouseAttribution,
     }));
     return this.postStandardTransaction({
       ctx,
@@ -1183,6 +1222,7 @@ export class StockLedgerService {
       quantity: line.quantity,
       packagingTrace: line.packagingTrace ?? null,
       batchAllocations: line.batchAllocations,
+      warehouseAttribution: line.warehouseAttribution,
     }));
     return this.postStandardTransaction({
       ctx,
@@ -1216,6 +1256,7 @@ export class StockLedgerService {
       quantity: line.quantity,
       packagingTrace: line.packagingTrace ?? null,
       batchAllocations: line.batchAllocations,
+      warehouseAttribution: line.warehouseAttribution,
     }));
     return this.postStandardTransaction({
       ctx,
@@ -1246,6 +1287,7 @@ export class StockLedgerService {
       quantity: line.quantity,
       packagingTrace: line.packagingTrace ?? null,
       batchAllocations: line.batchAllocations,
+      warehouseAttribution: line.warehouseAttribution,
     }));
     return this.postStandardTransaction({
       ctx,
@@ -1381,9 +1423,27 @@ export class StockLedgerService {
           productId: origMv.productId,
           baseUnitId: origMv.baseUnitId,
           reason: input.reason,
+          warehouseAttribution:
+            input.warehouseAttribution !== undefined
+              ? input.warehouseAttribution
+              : origMv.warehouseAttribution,
         });
         if (!revCheck.valid) {
           throw new InventoryError(revCheck.code, revCheck.message, revCheck.details);
+        }
+
+        // P3.6.4 Critical Posting Restriction: do not execute reversals of
+        // warehouse-attributed movements against global product balances.
+        const origAttr = resolveMovementWarehouseAttribution(origMv);
+        if (origAttr.mode === 'attributed') {
+          throw new InventoryError(
+            InventoryErrorCode.WarehousePostingDisabled,
+            'Reversing warehouse-attributed movements is disabled until warehouse-specific balance safeguards are implemented.',
+            {
+              originalMovementId: origMv.id,
+              warehouseId: origAttr.warehouseRef.warehouseId,
+            },
+          );
         }
 
         draftMovements.push({
@@ -1408,6 +1468,9 @@ export class StockLedgerService {
           occurredAt: auth.occurredAt,
           correlationId: auth.correlationId,
           idempotencyKey: auth.idempotencyKey!,
+          ...(origMv.warehouseAttribution !== undefined
+            ? { warehouseAttribution: origMv.warehouseAttribution }
+            : {}),
         });
       }
 

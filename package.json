@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test tests/foundation.test.ts tests/catalogue.test.ts tests/catalogueApi.test.ts tests/catalogueClient.test.ts tests/catalogueTaxonomy.test.ts tests/categories.test.ts tests/units.test.ts tests/packaging.test.ts tests/barcodes.test.ts tests/taxonomyApi.test.ts tests/taxonomyClient.test.ts tests/inventoryContracts.test.ts tests/inventoryLedger.test.ts tests/inventoryProjection.test.ts tests/inventoryApi.test.ts tests/inventoryClient.test.ts tests/batchContracts.test.ts tests/batchLedger.test.ts tests/batchProjection.test.ts tests/fefoAllocation.test.ts tests/expiryIntelligence.test.ts tests/batchInventoryApi.test.ts",
+    "test": "tsx --test tests/foundation.test.ts tests/catalogue.test.ts tests/catalogueApi.test.ts tests/catalogueClient.test.ts tests/catalogueTaxonomy.test.ts tests/categories.test.ts tests/units.test.ts tests/packaging.test.ts tests/barcodes.test.ts tests/taxonomyApi.test.ts tests/taxonomyClient.test.ts tests/inventoryContracts.test.ts tests/inventoryLedger.test.ts tests/inventoryProjection.test.ts tests/inventoryApi.test.ts tests/inventoryClient.test.ts tests/batchContracts.test.ts tests/batchLedger.test.ts tests/batchProjection.test.ts tests/fefoAllocation.test.ts tests/expiryIntelligence.test.ts tests/batchInventoryApi.test.ts tests/batchInventoryUi.test.ts",
     "test:start": "tsx --test tests/startup.test.ts"
   },
   "dependencies": {

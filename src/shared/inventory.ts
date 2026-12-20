@@ -47,6 +47,7 @@ import {
   type ScaledQuantity,
 } from './quantity.ts';
 import type { ActorId, PermissionCode, TenantId } from './security.ts';
+import type { WarehouseAttributionRef } from './warehouse.ts';
 
 declare const inventoryTransactionIdBrand: unique symbol;
 declare const stockMovementIdBrand: unique symbol;
@@ -175,6 +176,8 @@ export enum InventoryErrorCode {
   IdempotencyConflict = 'IDEMPOTENCY_KEY_CONFLICT',
   InvariantViolation = 'INVARIANT_VIOLATION',
   LifecycleBlocked = 'LIFECYCLE_BLOCKED',
+  WarehousePostingDisabled = 'WAREHOUSE_POSTING_DISABLED',
+  WarehouseMismatch = 'WAREHOUSE_MISMATCH',
 }
 
 export class InventoryError extends Error {
@@ -303,7 +306,25 @@ export interface StockMovementRecord {
   readonly occurredAt: string;
   readonly correlationId: string;
   readonly idempotencyKey: string;
+  /**
+   * Optional explicit warehouse attribution (P3.6.4).
+   * When omitted (`undefined`), the movement is treated as `legacy_unassigned`
+   * — never assigned to a default warehouse.
+   */
+  readonly warehouseAttribution?: MovementWarehouseAttribution;
 }
+
+/**
+ * Explicit discriminated warehouse attribution on a stock movement (P3.6.4).
+ * Distinguishes legacy/unassigned entries from future warehouse-attributed
+ * entries without inventing a default warehouse or ambiguous encoding.
+ *
+ * NOTE: Structural attribution proves neither warehouse existence nor RBAC
+ * authorization. Warehouse-attributed stock posting remains disabled in P3.6.4.
+ */
+export type MovementWarehouseAttribution =
+  | { readonly mode: 'legacy_unassigned'; readonly warehouseRef: null }
+  | { readonly mode: 'attributed'; readonly warehouseRef: WarehouseAttributionRef };
 
 /**
  * Authoritative stock balance snapshot for a single (tenantId, productId).
@@ -361,6 +382,8 @@ export interface ReversalValidationRequest {
   readonly productId: string;
   readonly baseUnitId: string;
   readonly reason: string | null;
+  /** Optional explicit warehouse attribution expected on the reversal movement (P3.6.4). */
+  readonly warehouseAttribution?: MovementWarehouseAttribution;
 }
 
 export interface BalanceReconciliationResult {
@@ -1054,7 +1077,137 @@ export function validateMovementRecord(
     if (!pkgCheck.valid) return pkgCheck;
   }
 
+  if (movement.warehouseAttribution !== undefined) {
+    const whCheck = validateMovementWarehouseAttribution(
+      movement.warehouseAttribution,
+      targetTenantId,
+      'movement.warehouseAttribution',
+    );
+    if (!whCheck.valid) return whCheck;
+  }
+
   return { valid: true, value: true };
+}
+
+/**
+ * Validate explicit `MovementWarehouseAttribution` structurally (P3.6.4).
+ * Proves structural consistency and tenant match ONLY — never warehouse
+ * existence, database uniqueness, or actor warehouse authorization.
+ */
+export function validateMovementWarehouseAttribution(
+  raw: unknown,
+  targetTenantId: TenantId,
+  fieldName = 'warehouseAttribution',
+): InventoryValidationResult<MovementWarehouseAttribution> {
+  if (
+    raw === null ||
+    typeof raw !== 'object' ||
+    Array.isArray(raw) ||
+    (Object.getPrototypeOf(raw) !== Object.prototype && Object.getPrototypeOf(raw) !== null)
+  ) {
+    return fail(
+      InventoryErrorCode.ValidationError,
+      `${fieldName} must be a plain object.`,
+    );
+  }
+  const obj = raw as Record<string, unknown>;
+  for (const key of Object.keys(obj)) {
+    if (key !== 'mode' && key !== 'warehouseRef') {
+      return fail(
+        InventoryErrorCode.ValidationError,
+        `Unexpected field "${key}" in ${fieldName}.`,
+      );
+    }
+  }
+  if (obj.mode === 'legacy_unassigned') {
+    if (obj.warehouseRef !== null) {
+      return fail(
+        InventoryErrorCode.ValidationError,
+        `${fieldName}.warehouseRef must be null when mode is "legacy_unassigned".`,
+      );
+    }
+    return {
+      valid: true,
+      value: Object.freeze({ mode: 'legacy_unassigned', warehouseRef: null }),
+    };
+  }
+  if (obj.mode === 'attributed') {
+    const ref = obj.warehouseRef;
+    if (
+      ref === null ||
+      typeof ref !== 'object' ||
+      Array.isArray(ref) ||
+      (Object.getPrototypeOf(ref) !== Object.prototype && Object.getPrototypeOf(ref) !== null)
+    ) {
+      return fail(
+        InventoryErrorCode.ValidationError,
+        `${fieldName}.warehouseRef must be a plain object when mode is "attributed".`,
+      );
+    }
+    const refObj = ref as Record<string, unknown>;
+    for (const key of Object.keys(refObj)) {
+      if (key !== 'tenantId' && key !== 'warehouseId') {
+        return fail(
+          InventoryErrorCode.ValidationError,
+          `Unexpected field "${key}" in ${fieldName}.warehouseRef.`,
+        );
+      }
+    }
+    const refTenant = validateIdStrict(refObj.tenantId, `${fieldName}.warehouseRef.tenantId`);
+    if (!refTenant.valid) return refTenant;
+    const refWh = validateIdStrict(refObj.warehouseId, `${fieldName}.warehouseRef.warehouseId`);
+    if (!refWh.valid) return refWh;
+    if (refTenant.value !== targetTenantId) {
+      return fail(
+        InventoryErrorCode.TenantMismatch,
+        `${fieldName}.warehouseRef.tenantId does not match target tenantId.`,
+      );
+    }
+    return {
+      valid: true,
+      value: Object.freeze({
+        mode: 'attributed',
+        warehouseRef: Object.freeze({
+          tenantId: refTenant.value as TenantId,
+          warehouseId: refWh.value as WarehouseAttributionRef['warehouseId'],
+        }),
+      }),
+    };
+  }
+  return fail(
+    InventoryErrorCode.ValidationError,
+    `${fieldName}.mode must be "legacy_unassigned" or "attributed".`,
+  );
+}
+
+/**
+ * Resolve a movement's attribution without ever inventing a default warehouse.
+ * Legacy movements omitting `warehouseAttribution` resolve explicitly to
+ * `{ mode: 'legacy_unassigned', warehouseRef: null }`.
+ */
+export function resolveMovementWarehouseAttribution(
+  movement: Pick<StockMovementRecord, 'warehouseAttribution'>,
+): MovementWarehouseAttribution {
+  if (movement.warehouseAttribution === undefined) {
+    return Object.freeze({ mode: 'legacy_unassigned', warehouseRef: null });
+  }
+  return movement.warehouseAttribution;
+}
+
+/** Strict equality comparison between two movement warehouse attributions. */
+export function areWarehouseAttributionsEqual(
+  a: MovementWarehouseAttribution | undefined,
+  b: MovementWarehouseAttribution | undefined,
+): boolean {
+  const normA = a ?? { mode: 'legacy_unassigned' as const, warehouseRef: null };
+  const normB = b ?? { mode: 'legacy_unassigned' as const, warehouseRef: null };
+  if (normA.mode !== normB.mode) return false;
+  if (normA.mode === 'legacy_unassigned') return true;
+  return (
+    normB.mode === 'attributed' &&
+    normA.warehouseRef.tenantId === normB.warehouseRef.tenantId &&
+    normA.warehouseRef.warehouseId === normB.warehouseRef.warehouseId
+  );
 }
 
 /** Validate a transaction together with its complete ordered movement legs. */
@@ -1340,6 +1493,34 @@ export function validateReversalRequest(
     return fail(
       InventoryErrorCode.PartialReversalNotAllowed,
       'Partial reversals are not enabled; reversal quantity must match the original movement exactly.',
+    );
+  }
+
+  if (req.warehouseAttribution !== undefined) {
+    const whCheck = validateMovementWarehouseAttribution(
+      req.warehouseAttribution,
+      req.targetTenantId,
+      'reversal.warehouseAttribution',
+    );
+    if (!whCheck.valid) return whCheck;
+  }
+  if (req.originalMovement.warehouseAttribution !== undefined) {
+    const origWhCheck = validateMovementWarehouseAttribution(
+      req.originalMovement.warehouseAttribution,
+      req.targetTenantId,
+      'originalMovement.warehouseAttribution',
+    );
+    if (!origWhCheck.valid) return origWhCheck;
+  }
+  if (
+    !areWarehouseAttributionsEqual(
+      req.originalMovement.warehouseAttribution,
+      req.warehouseAttribution,
+    )
+  ) {
+    return fail(
+      InventoryErrorCode.WarehouseMismatch,
+      'Reversal warehouse attribution must match the original movement exactly; reversals cannot add, drop, or reassign warehouses.',
     );
   }
 

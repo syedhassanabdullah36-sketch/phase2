@@ -21,7 +21,7 @@
  *   partial projection failure visibly warns the user instead of claiming full sync.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import {
   InventoryReferenceType,
@@ -30,19 +30,35 @@ import {
 } from '../../shared/index.ts';
 import {
   InventoryApiError,
+  classifyCommittedMutation,
+  classifyMutationFailure,
   formatInventoryErrorMessage,
+  formatScaledInventoryQuantity,
   generateIdempotencyKey,
   parsePositiveDecimalToScaledString,
   postInventoryAdjustment,
   postInventoryIssue,
   postInventoryOpeningStock,
   postInventoryReceipt,
+  validateDraftBatchAllocationsSum,
+  type BatchLegAllocationDto,
   type InventoryClientOptions,
   type InventoryMutationResult,
+  type MutationLifecycleState,
 } from '../../services/inventoryClient.ts';
-import { InventoryInlineError, ProjectionSyncNotice } from './inventoryUiHelpers.tsx';
+import {
+  BatchProjectionSyncNotice,
+  MutationOutcomeBanner,
+  ProjectionSyncNotice,
+} from './inventoryUiHelpers.tsx';
 
 export type PostingMode = 'receipt' | 'issue' | 'adjustment' | 'opening_stock';
+
+interface DraftBatchAllocation {
+  readonly id: number;
+  batchId: string;
+  quantityDecimal: string;
+}
 
 interface DraftLine {
   readonly id: number;
@@ -51,6 +67,7 @@ interface DraftLine {
   quantityDecimal: string;
   bucket: StockBucket;
   direction: StockMovementDirection;
+  batchAllocations: DraftBatchAllocation[];
 }
 
 export interface InventoryPostingPanelProps {
@@ -75,6 +92,7 @@ function createEmptyLine(id: number): DraftLine {
     quantityDecimal: '',
     bucket: StockBucket.Available,
     direction: StockMovementDirection.In,
+    batchAllocations: [],
   };
 }
 
@@ -92,29 +110,36 @@ export function InventoryPostingPanel({
   const [reason, setReason] = useState('');
   const [lines, setLines] = useState<DraftLine[]>([createEmptyLine(1)]);
   const [nextLineId, setNextLineId] = useState(2);
+  const [nextAllocId, setNextAllocId] = useState(1);
 
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() => generateIdempotencyKey());
   const [submitting, setSubmitting] = useState(false);
-  const [validationError, setValidationError] = useState<string | null>(null);
-  const [submitError, setSubmitError] = useState<{ message: string; code?: string } | null>(null);
+  const [outcome, setOutcome] = useState<{
+    state: MutationLifecycleState;
+    detail?: string;
+    code?: string;
+  }>({ state: 'not_submitted' });
   const [lastResult, setLastResult] = useState<InventoryMutationResult | null>(null);
+  const inFlightRef = useRef(false);
 
   // Purge drafts and rotate idempotency key on tenant/auth context switch.
   useEffect(() => {
+    inFlightRef.current = false;
     setLines([createEmptyLine(1)]);
     setNextLineId(2);
+    setNextAllocId(1);
     setReferenceId('');
     setReason('');
-    setValidationError(null);
-    setSubmitError(null);
+    setOutcome({ state: 'not_submitted' });
     setLastResult(null);
     setIdempotencyKey(generateIdempotencyKey());
   }, [contextKey]);
 
   function markDraftChanged() {
-    setValidationError(null);
-    setSubmitError(null);
-    setIdempotencyKey(generateIdempotencyKey());
+    if (outcome.state !== 'outcome_unknown') {
+      setOutcome({ state: 'not_submitted' });
+      setIdempotencyKey(generateIdempotencyKey());
+    }
   }
 
   function handleModeChange(nextMode: PostingMode) {
@@ -127,7 +152,7 @@ export function InventoryPostingPanel({
     markDraftChanged();
   }
 
-  function updateLine(lineId: number, patch: Partial<Omit<DraftLine, 'id'>>) {
+  function updateLine(lineId: number, patch: Partial<Omit<DraftLine, 'id' | 'batchAllocations'>>) {
     setLines((prev) => prev.map((line) => (line.id === lineId ? { ...line, ...patch } : line)));
     markDraftChanged();
   }
@@ -143,17 +168,72 @@ export function InventoryPostingPanel({
     markDraftChanged();
   }
 
+  function addBatchAllocation(lineId: number) {
+    const newId = nextAllocId;
+    setNextAllocId((n) => n + 1);
+    setLines((prev) =>
+      prev.map((line) =>
+        line.id === lineId
+          ? {
+              ...line,
+              batchAllocations: [
+                ...line.batchAllocations,
+                { id: newId, batchId: '', quantityDecimal: '' },
+              ],
+            }
+          : line,
+      ),
+    );
+    markDraftChanged();
+  }
+
+  function updateBatchAllocation(
+    lineId: number,
+    allocId: number,
+    patch: Partial<Omit<DraftBatchAllocation, 'id'>>,
+  ) {
+    setLines((prev) =>
+      prev.map((line) =>
+        line.id === lineId
+          ? {
+              ...line,
+              batchAllocations: line.batchAllocations.map((a) =>
+                a.id === allocId ? { ...a, ...patch } : a,
+              ),
+            }
+          : line,
+      ),
+    );
+    markDraftChanged();
+  }
+
+  function removeBatchAllocation(lineId: number, allocId: number) {
+    setLines((prev) =>
+      prev.map((line) =>
+        line.id === lineId
+          ? {
+              ...line,
+              batchAllocations: line.batchAllocations.filter((a) => a.id !== allocId),
+            }
+          : line,
+      ),
+    );
+    markDraftChanged();
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || inFlightRef.current) return;
 
     const reasonRequired = mode === 'adjustment' || mode === 'opening_stock';
     if (reasonRequired && reason.trim().length === 0) {
-      setValidationError(
-        mode === 'opening_stock'
-          ? 'A reason is required for opening stock postings.'
-          : 'A reason is required for stock adjustments.',
-      );
+      setOutcome({
+        state: 'rejected_before_commit',
+        detail:
+          mode === 'opening_stock'
+            ? 'A reason is required for opening stock postings.'
+            : 'A reason is required for stock adjustments.',
+      });
       return;
     }
 
@@ -163,37 +243,93 @@ export function InventoryPostingPanel({
       quantity: string;
       bucket: StockBucket;
       direction: StockMovementDirection;
+      batchAllocations?: readonly BatchLegAllocationDto[];
     }> = [];
 
     for (let i = 0; i < lines.length; i += 1) {
       const line = lines[i];
       const lineNum = i + 1;
       if (line.productId.trim().length === 0) {
-        setValidationError(`Line ${lineNum}: Product ID is required.`);
+        setOutcome({
+          state: 'rejected_before_commit',
+          detail: `Line ${lineNum}: Product ID is required.`,
+        });
         return;
       }
       if (line.baseUnitId.trim().length === 0) {
-        setValidationError(`Line ${lineNum}: Base Unit ID is required.`);
+        setOutcome({
+          state: 'rejected_before_commit',
+          detail: `Line ${lineNum}: Base Unit ID is required.`,
+        });
         return;
       }
       const parsed = parsePositiveDecimalToScaledString(line.quantityDecimal);
       if (!parsed.valid) {
-        setValidationError(`Line ${lineNum}: ${parsed.message}`);
+        setOutcome({
+          state: 'rejected_before_commit',
+          detail: `Line ${lineNum}: ${parsed.message}`,
+        });
         return;
       }
+
+      let validatedBatchAllocations: BatchLegAllocationDto[] | undefined;
+      if (line.batchAllocations.length > 0) {
+        validatedBatchAllocations = [];
+        for (let j = 0; j < line.batchAllocations.length; j += 1) {
+          const alloc = line.batchAllocations[j];
+          const allocNum = j + 1;
+          if (alloc.batchId.trim().length === 0) {
+            setOutcome({
+              state: 'rejected_before_commit',
+              detail: `Line ${lineNum}, Batch ${allocNum}: Batch ID is required.`,
+            });
+            return;
+          }
+          const allocQty = parsePositiveDecimalToScaledString(alloc.quantityDecimal);
+          if (!allocQty.valid) {
+            setOutcome({
+              state: 'rejected_before_commit',
+              detail: `Line ${lineNum}, Batch ${allocNum}: ${allocQty.message}`,
+            });
+            return;
+          }
+          validatedBatchAllocations.push({
+            batchId: alloc.batchId.trim(),
+            quantity: allocQty.scaled,
+          });
+        }
+        const sumCheck = validateDraftBatchAllocationsSum(
+          parsed.scaled,
+          validatedBatchAllocations.map((a) => a.quantity),
+        );
+        if (!sumCheck.valid) {
+          setOutcome({
+            state: 'rejected_before_commit',
+            detail: `Line ${lineNum}: ${sumCheck.message}`,
+          });
+          return;
+        }
+      }
+
       validatedLines.push({
         productId: line.productId.trim(),
         baseUnitId: line.baseUnitId.trim(),
         quantity: parsed.scaled,
         bucket: mode === 'issue' ? StockBucket.Available : line.bucket,
         direction: line.direction,
+        ...(validatedBatchAllocations !== undefined
+          ? { batchAllocations: validatedBatchAllocations }
+          : {}),
       });
     }
 
-    setValidationError(null);
-    setSubmitError(null);
+    inFlightRef.current = true;
     setLastResult(null);
     setSubmitting(true);
+    setOutcome({
+      state: 'pending',
+      detail: 'Sending stock movement transaction to server…',
+    });
 
     try {
       const trimmedRef = referenceId.trim();
@@ -206,12 +342,15 @@ export function InventoryPostingPanel({
             referenceType,
             ...(trimmedRef ? { referenceId: trimmedRef } : {}),
             ...(trimmedReason ? { reason: trimmedReason } : {}),
-            lines: validatedLines.map(({ productId, baseUnitId, quantity, bucket }) => ({
-              productId,
-              baseUnitId,
-              quantity,
-              bucket,
-            })),
+            lines: validatedLines.map(
+              ({ productId, baseUnitId, quantity, bucket, batchAllocations }) => ({
+                productId,
+                baseUnitId,
+                quantity,
+                bucket,
+                ...(batchAllocations !== undefined ? { batchAllocations } : {}),
+              }),
+            ),
           },
           idempotencyKey,
           clientOptions,
@@ -223,12 +362,15 @@ export function InventoryPostingPanel({
             referenceType,
             ...(trimmedRef ? { referenceId: trimmedRef } : {}),
             ...(trimmedReason ? { reason: trimmedReason } : {}),
-            lines: validatedLines.map(({ productId, baseUnitId, quantity }) => ({
-              productId,
-              baseUnitId,
-              quantity,
-              bucket: StockBucket.Available,
-            })),
+            lines: validatedLines.map(
+              ({ productId, baseUnitId, quantity, batchAllocations }) => ({
+                productId,
+                baseUnitId,
+                quantity,
+                bucket: StockBucket.Available,
+                ...(batchAllocations !== undefined ? { batchAllocations } : {}),
+              }),
+            ),
           },
           idempotencyKey,
           clientOptions,
@@ -240,13 +382,16 @@ export function InventoryPostingPanel({
             referenceType,
             ...(trimmedRef ? { referenceId: trimmedRef } : {}),
             reason: trimmedReason,
-            lines: validatedLines.map(({ productId, baseUnitId, quantity, bucket, direction }) => ({
-              productId,
-              baseUnitId,
-              quantity,
-              bucket,
-              direction,
-            })),
+            lines: validatedLines.map(
+              ({ productId, baseUnitId, quantity, bucket, direction, batchAllocations }) => ({
+                productId,
+                baseUnitId,
+                quantity,
+                bucket,
+                direction,
+                ...(batchAllocations !== undefined ? { batchAllocations } : {}),
+              }),
+            ),
           },
           idempotencyKey,
           clientOptions,
@@ -257,12 +402,15 @@ export function InventoryPostingPanel({
           {
             ...(trimmedRef ? { referenceId: trimmedRef } : {}),
             reason: trimmedReason,
-            lines: validatedLines.map(({ productId, baseUnitId, quantity, bucket }) => ({
-              productId,
-              baseUnitId,
-              quantity,
-              bucket,
-            })),
+            lines: validatedLines.map(
+              ({ productId, baseUnitId, quantity, bucket, batchAllocations }) => ({
+                productId,
+                baseUnitId,
+                quantity,
+                bucket,
+                ...(batchAllocations !== undefined ? { batchAllocations } : {}),
+              }),
+            ),
           },
           idempotencyKey,
           clientOptions,
@@ -270,20 +418,33 @@ export function InventoryPostingPanel({
         responseData = res.data;
       }
 
+      const classified = classifyCommittedMutation(responseData);
       setLastResult(responseData);
+      setOutcome({
+        state: classified.state,
+        detail: classified.summary,
+      });
       setIdempotencyKey(generateIdempotencyKey());
       onMutationCommitted(responseData);
     } catch (err) {
       if (err instanceof InventoryApiError && (err.statusCode === 401 || err.statusCode === 403)) {
+        setOutcome({
+          state: 'rejected_before_commit',
+          detail: formatInventoryErrorMessage(err),
+          code: err.inventoryCode ?? err.apiCode,
+        });
         onAuthFailure(err);
         return;
       }
-      // Retain idempotencyKey so an explicit user retry of the exact same payload is safe.
-      setSubmitError({
-        message: formatInventoryErrorMessage(err),
+      const classified = classifyMutationFailure(err);
+      // Retain idempotencyKey on uncertain outcomes or safe retries of the identical payload.
+      setOutcome({
+        state: classified.state,
+        detail: classified.summary,
         code: err instanceof InventoryApiError ? err.inventoryCode ?? err.apiCode : undefined,
       });
     } finally {
+      inFlightRef.current = false;
       setSubmitting(false);
     }
   }
@@ -424,160 +585,261 @@ export function InventoryPostingPanel({
             {lines.map((line, index) => (
               <div
                 key={line.id}
-                className="border border-slate-200 bg-slate-50/50 rounded-md p-3.5 grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
+                className="border border-slate-200 bg-slate-50/50 rounded-md p-3.5 space-y-3"
               >
-                <div className="md:col-span-3 space-y-1">
-                  <label
-                    htmlFor={`inv-line-product-${line.id}`}
-                    className="block text-[11px] font-medium text-slate-700"
-                  >
-                    Line {index + 1} · Product ID
-                  </label>
-                  <input
-                    id={`inv-line-product-${line.id}`}
-                    type="text"
-                    value={line.productId}
-                    disabled={submitting}
-                    onChange={(e) => updateLine(line.id, { productId: e.target.value })}
-                    placeholder="e.g. prod-001"
-                    className="w-full px-2.5 py-1.5 text-xs font-mono text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
-                  />
-                </div>
-
-                <div className="md:col-span-2 space-y-1">
-                  <label
-                    htmlFor={`inv-line-unit-${line.id}`}
-                    className="block text-[11px] font-medium text-slate-700"
-                  >
-                    Base Unit ID
-                  </label>
-                  <input
-                    id={`inv-line-unit-${line.id}`}
-                    type="text"
-                    value={line.baseUnitId}
-                    disabled={submitting}
-                    onChange={(e) => updateLine(line.id, { baseUnitId: e.target.value })}
-                    placeholder="e.g. unit-ea"
-                    className="w-full px-2.5 py-1.5 text-xs font-mono text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
-                  />
-                </div>
-
-                <div className="md:col-span-2 space-y-1">
-                  <label
-                    htmlFor={`inv-line-qty-${line.id}`}
-                    className="block text-[11px] font-medium text-slate-700"
-                  >
-                    Quantity (max 3 dp)
-                  </label>
-                  <input
-                    id={`inv-line-qty-${line.id}`}
-                    type="text"
-                    inputMode="decimal"
-                    value={line.quantityDecimal}
-                    disabled={submitting}
-                    onChange={(e) => updateLine(line.id, { quantityDecimal: e.target.value })}
-                    placeholder="e.g. 10.500"
-                    className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
-                  />
-                </div>
-
-                {mode === 'adjustment' && (
-                  <div className="md:col-span-2 space-y-1">
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                  <div className="md:col-span-3 space-y-1">
                     <label
-                      htmlFor={`inv-line-dir-${line.id}`}
+                      htmlFor={`inv-line-product-${line.id}`}
                       className="block text-[11px] font-medium text-slate-700"
                     >
-                      Direction
+                      Line {index + 1} · Product ID
                     </label>
-                    <select
-                      id={`inv-line-dir-${line.id}`}
-                      value={line.direction}
-                      disabled={submitting}
-                      onChange={(e) =>
-                        updateLine(line.id, {
-                          direction: e.target.value as StockMovementDirection,
-                        })
-                      }
-                      className="w-full px-2.5 py-1.5 text-xs text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
-                    >
-                      <option value={StockMovementDirection.In}>IN (increase)</option>
-                      <option value={StockMovementDirection.Out}>OUT (decrease)</option>
-                    </select>
-                  </div>
-                )}
-
-                <div className={mode === 'adjustment' ? 'md:col-span-2 space-y-1' : 'md:col-span-4 space-y-1'}>
-                  <label
-                    htmlFor={`inv-line-bucket-${line.id}`}
-                    className="block text-[11px] font-medium text-slate-700"
-                  >
-                    Stock Bucket
-                  </label>
-                  {mode === 'issue' ? (
                     <input
-                      id={`inv-line-bucket-${line.id}`}
+                      id={`inv-line-product-${line.id}`}
                       type="text"
-                      value="Available (required for issue)"
-                      disabled
-                      className="w-full px-2.5 py-1.5 text-xs text-slate-500 bg-slate-100 border border-slate-200 rounded-md"
-                    />
-                  ) : (
-                    <select
-                      id={`inv-line-bucket-${line.id}`}
-                      value={line.bucket}
+                      dir="ltr"
+                      value={line.productId}
                       disabled={submitting}
-                      onChange={(e) =>
-                        updateLine(line.id, { bucket: e.target.value as StockBucket })
-                      }
-                      className="w-full px-2.5 py-1.5 text-xs text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
+                      onChange={(e) => updateLine(line.id, { productId: e.target.value })}
+                      placeholder="e.g. prod-001"
+                      className="w-full px-2.5 py-1.5 text-xs font-mono text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
+                    />
+                  </div>
+
+                  <div className="md:col-span-2 space-y-1">
+                    <label
+                      htmlFor={`inv-line-unit-${line.id}`}
+                      className="block text-[11px] font-medium text-slate-700"
                     >
-                      <option value={StockBucket.Available}>Available</option>
-                      <option value={StockBucket.Unavailable}>Unavailable</option>
-                    </select>
+                      Base Unit ID
+                    </label>
+                    <input
+                      id={`inv-line-unit-${line.id}`}
+                      type="text"
+                      dir="ltr"
+                      value={line.baseUnitId}
+                      disabled={submitting}
+                      onChange={(e) => updateLine(line.id, { baseUnitId: e.target.value })}
+                      placeholder="e.g. unit-ea"
+                      className="w-full px-2.5 py-1.5 text-xs font-mono text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
+                    />
+                  </div>
+
+                  <div className="md:col-span-2 space-y-1">
+                    <label
+                      htmlFor={`inv-line-qty-${line.id}`}
+                      className="block text-[11px] font-medium text-slate-700"
+                    >
+                      Quantity (max 3 dp)
+                    </label>
+                    <input
+                      id={`inv-line-qty-${line.id}`}
+                      type="text"
+                      inputMode="decimal"
+                      dir="ltr"
+                      value={line.quantityDecimal}
+                      disabled={submitting}
+                      onChange={(e) => updateLine(line.id, { quantityDecimal: e.target.value })}
+                      placeholder="e.g. 10.500"
+                      className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
+                    />
+                  </div>
+
+                  {mode === 'adjustment' && (
+                    <div className="md:col-span-2 space-y-1">
+                      <label
+                        htmlFor={`inv-line-dir-${line.id}`}
+                        className="block text-[11px] font-medium text-slate-700"
+                      >
+                        Direction
+                      </label>
+                      <select
+                        id={`inv-line-dir-${line.id}`}
+                        value={line.direction}
+                        disabled={submitting}
+                        onChange={(e) =>
+                          updateLine(line.id, {
+                            direction: e.target.value as StockMovementDirection,
+                          })
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
+                      >
+                        <option value={StockMovementDirection.In}>IN (increase)</option>
+                        <option value={StockMovementDirection.Out}>OUT (decrease)</option>
+                      </select>
+                    </div>
                   )}
+
+                  <div className={mode === 'adjustment' ? 'md:col-span-2 space-y-1' : 'md:col-span-4 space-y-1'}>
+                    <label
+                      htmlFor={`inv-line-bucket-${line.id}`}
+                      className="block text-[11px] font-medium text-slate-700"
+                    >
+                      Stock Bucket
+                    </label>
+                    {mode === 'issue' ? (
+                      <input
+                        id={`inv-line-bucket-${line.id}`}
+                        type="text"
+                        value="Available (required for issue)"
+                        disabled
+                        className="w-full px-2.5 py-1.5 text-xs text-slate-500 bg-slate-100 border border-slate-200 rounded-md"
+                      />
+                    ) : (
+                      <select
+                        id={`inv-line-bucket-${line.id}`}
+                        value={line.bucket}
+                        disabled={submitting}
+                        onChange={(e) =>
+                          updateLine(line.id, { bucket: e.target.value as StockBucket })
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
+                      >
+                        <option value={StockBucket.Available}>Available</option>
+                        <option value={StockBucket.Unavailable}>Unavailable</option>
+                      </select>
+                    )}
+                  </div>
+
+                  <div className="md:col-span-1 flex justify-end">
+                    <button
+                      type="button"
+                      disabled={submitting || lines.length <= 1}
+                      onClick={() => removeLine(line.id)}
+                      aria-label={`Remove line ${index + 1}`}
+                      className="p-2 text-slate-500 hover:text-red-700 disabled:opacity-30 cursor-pointer rounded"
+                    >
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
 
-                <div className="md:col-span-1 flex justify-end">
-                  <button
-                    type="button"
-                    disabled={submitting || lines.length <= 1}
-                    onClick={() => removeLine(line.id)}
-                    aria-label={`Remove line ${index + 1}`}
-                    className="p-2 text-slate-500 hover:text-red-700 disabled:opacity-30 cursor-pointer rounded"
-                  >
-                    <Trash2 className="w-4 h-4" aria-hidden="true" />
-                  </button>
+                {/* Optional explicit batch allocations (omitted from payload when empty) */}
+                <div className="border-t border-slate-200/80 pt-2.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-600">
+                      Batch Allocations (optional · omitted for unbatched P3.3 posting · never auto-generated)
+                    </span>
+                    <button
+                      type="button"
+                      disabled={submitting || line.batchAllocations.length >= 100}
+                      onClick={() => addBatchAllocation(line.id)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer disabled:opacity-50"
+                    >
+                      <Plus className="w-3 h-3" aria-hidden="true" />
+                      <span>Add Batch Allocation</span>
+                    </button>
+                  </div>
+
+                  {line.batchAllocations.length > 0 && (
+                    <div className="space-y-2">
+                      {line.batchAllocations.map((alloc, allocIdx) => (
+                        <div
+                          key={alloc.id}
+                          className="grid grid-cols-1 md:grid-cols-12 gap-2 items-end pl-3 border-l-2 border-slate-300"
+                        >
+                          <div className="md:col-span-6 space-y-1">
+                            <label
+                              htmlFor={`inv-line-${line.id}-alloc-batch-${alloc.id}`}
+                              className="block text-[11px] font-medium text-slate-600"
+                            >
+                              Batch Allocation {allocIdx + 1} · Batch ID
+                            </label>
+                            <input
+                              id={`inv-line-${line.id}-alloc-batch-${alloc.id}`}
+                              type="text"
+                              dir="ltr"
+                              value={alloc.batchId}
+                              disabled={submitting}
+                              onChange={(e) =>
+                                updateBatchAllocation(line.id, alloc.id, { batchId: e.target.value })
+                              }
+                              placeholder="e.g. bat-001"
+                              className="w-full px-2.5 py-1.5 text-xs font-mono text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
+                            />
+                          </div>
+                          <div className="md:col-span-5 space-y-1">
+                            <label
+                              htmlFor={`inv-line-${line.id}-alloc-qty-${alloc.id}`}
+                              className="block text-[11px] font-medium text-slate-600"
+                            >
+                              Allocation Quantity (max 3 dp)
+                            </label>
+                            <input
+                              id={`inv-line-${line.id}-alloc-qty-${alloc.id}`}
+                              type="text"
+                              inputMode="decimal"
+                              dir="ltr"
+                              value={alloc.quantityDecimal}
+                              disabled={submitting}
+                              onChange={(e) =>
+                                updateBatchAllocation(line.id, alloc.id, {
+                                  quantityDecimal: e.target.value,
+                                })
+                              }
+                              placeholder="e.g. 5.000"
+                              className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
+                            />
+                          </div>
+                          <div className="md:col-span-1 flex justify-end">
+                            <button
+                              type="button"
+                              disabled={submitting}
+                              onClick={() => removeBatchAllocation(line.id, alloc.id)}
+                              aria-label={`Remove batch allocation ${allocIdx + 1} from line ${index + 1}`}
+                              className="p-1.5 text-slate-500 hover:text-red-700 disabled:opacity-30 cursor-pointer rounded"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             ))}
           </div>
         </div>
 
-        <p className="text-[11px] font-mono text-slate-500">
-          Idempotency-Key (retained across identical retries): {idempotencyKey}
+        <p className="text-[11px] font-mono text-slate-500" dir="ltr">
+          Idempotency-Key (retained across identical retries &amp; unknown outcomes): {idempotencyKey}
         </p>
 
-        {validationError && <InventoryInlineError message={validationError} />}
-        {submitError && (
-          <InventoryInlineError message={submitError.message} code={submitError.code} />
-        )}
+        <MutationOutcomeBanner
+          state={outcome.state}
+          detail={outcome.detail}
+          code={outcome.code}
+        />
 
         {lastResult && (
           <div className="space-y-2">
             <div
               role="status"
               aria-live="polite"
-              className="border border-emerald-200 bg-emerald-50/70 rounded-md px-4 py-3 text-xs text-emerald-950 space-y-0.5"
+              className="border border-emerald-200 bg-emerald-50/70 rounded-md px-4 py-3 text-xs text-emerald-950 space-y-1"
             >
               <p className="font-semibold">
                 {lastResult.replayed
                   ? 'Idempotent replay — existing posted transaction returned'
                   : 'Ledger transaction posted successfully'}
               </p>
-              <p className="font-mono">
+              <p className="font-mono" dir="ltr">
                 Transaction ID: {lastResult.transaction.id} · Posting ID:{' '}
                 {lastResult.transaction.postingId} · Movements: {lastResult.movements.length}
+                {lastResult.batchLegs && lastResult.batchLegs.length > 0
+                  ? ` · Batch Legs: ${lastResult.batchLegs.length}`
+                  : ''}
               </p>
+              {lastResult.batchLegs && lastResult.batchLegs.length > 0 && (
+                <p className="font-mono text-[11px] text-emerald-900" dir="ltr">
+                  Committed Allocations:{' '}
+                  {lastResult.batchLegs
+                    .map((l) => `${l.batchId} (${formatScaledInventoryQuantity(l.quantity)})`)
+                    .join(' · ')}
+                </p>
+              )}
               {lastResult.eventPublishError && (
                 <p className="text-amber-900">
                   Note: post-commit in-process event publication reported an error:{' '}
@@ -586,6 +848,9 @@ export function InventoryPostingPanel({
               )}
             </div>
             <ProjectionSyncNotice projectionSync={lastResult.projectionSync} />
+            {lastResult.batchProjectionSync && (
+              <BatchProjectionSyncNotice batchProjectionSync={lastResult.batchProjectionSync} />
+            )}
           </div>
         )}
 
@@ -599,16 +864,31 @@ export function InventoryPostingPanel({
               ? 'Posting…'
               : `Post ${MODE_LABELS.find((m) => m.id === mode)?.label ?? 'Movement'}`}
           </button>
+          {outcome.state === 'outcome_unknown' && (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => {
+                setOutcome({ state: 'not_submitted' });
+                setIdempotencyKey(generateIdempotencyKey());
+              }}
+              className="px-4 py-2 text-xs font-medium text-amber-950 bg-amber-50 border border-amber-300 hover:bg-amber-100 rounded-md transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            >
+              I Verified Ledger — Start New Operation
+            </button>
+          )}
           <button
             type="button"
             disabled={submitting}
             onClick={() => {
               setLines([createEmptyLine(1)]);
               setNextLineId(2);
+              setNextAllocId(1);
               setReferenceId('');
               setReason('');
               setLastResult(null);
-              markDraftChanged();
+              setOutcome({ state: 'not_submitted' });
+              setIdempotencyKey(generateIdempotencyKey());
             }}
             className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
           >

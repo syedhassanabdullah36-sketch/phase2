@@ -15,16 +15,21 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, RotateCcw } from 'lucide-react';
 import {
   InventoryTransactionType,
+  type BatchLinkedMovementRef,
   type StockMovementRecord,
   type StockTransactionRecord,
 } from '../../shared/index.ts';
 import {
   InventoryApiError,
   RequestGuard,
+  classifyCommittedMutation,
+  classifyMutationFailure,
   formatInventoryErrorMessage,
   formatScaledInventoryQuantity,
   generateIdempotencyKey,
   getInventoryTransaction,
+  getMovementBatchLegs,
+  getTransactionBatchLegs,
   isInventoryAbortedError,
   listInventoryMovements,
   listInventoryTransactions,
@@ -32,9 +37,12 @@ import {
   type InventoryClientOptions,
   type InventoryMutationResult,
   type InventoryTransactionDetailDto,
+  type MutationLifecycleState,
 } from '../../services/inventoryClient.ts';
 import {
+  BatchProjectionSyncNotice,
   InventoryInlineError,
+  MutationOutcomeBanner,
   ProjectionSyncNotice,
   formatBucketLabel,
   formatDirectionLabel,
@@ -68,6 +76,12 @@ export function InventoryLedgerPanel({
   const [txError, setTxError] = useState<{ message: string; code?: string } | null>(null);
 
   const [selectedDetail, setSelectedDetail] = useState<InventoryTransactionDetailDto | null>(null);
+  const [selectedBatchLegs, setSelectedBatchLegs] = useState<readonly BatchLinkedMovementRef[]>([]);
+  const [batchLegsStatus, setBatchLegsStatus] = useState<'idle' | 'loaded' | 'unavailable'>('idle');
+  const [movementLegsMap, setMovementLegsMap] = useState<
+    Readonly<Record<string, readonly BatchLinkedMovementRef[]>>
+  >({});
+  const [movementLegsError, setMovementLegsError] = useState<string | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState<{ message: string; code?: string } | null>(null);
 
@@ -86,25 +100,33 @@ export function InventoryLedgerPanel({
   const [reversalConfirmOpen, setReversalConfirmOpen] = useState(false);
   const [reversalKey, setReversalKey] = useState<string>(() => generateIdempotencyKey());
   const [reversalSubmitting, setReversalSubmitting] = useState(false);
-  const [reversalError, setReversalError] = useState<{ message: string; code?: string } | null>(
-    null,
-  );
+  const [reversalOutcome, setReversalOutcome] = useState<{
+    state: MutationLifecycleState;
+    detail?: string;
+    code?: string;
+  }>({ state: 'not_submitted' });
   const [reversalSuccess, setReversalSuccess] = useState<InventoryMutationResult | null>(null);
 
   const txGuardRef = useRef(new RequestGuard());
   const detailGuardRef = useRef(new RequestGuard());
   const movGuardRef = useRef(new RequestGuard());
+  const reversalInFlightRef = useRef(false);
 
   // Reset all tenant-scoped state & abort active requests on context switch.
   useEffect(() => {
     txGuardRef.current.reset();
     detailGuardRef.current.reset();
     movGuardRef.current.reset();
+    reversalInFlightRef.current = false;
     setTransactions([]);
     setTxTotal(0);
     setTxOffset(0);
     setTxError(null);
     setSelectedDetail(null);
+    setSelectedBatchLegs([]);
+    setBatchLegsStatus('idle');
+    setMovementLegsMap({});
+    setMovementLegsError(null);
     setDetailError(null);
     setMovements([]);
     setMovTotal(0);
@@ -116,7 +138,7 @@ export function InventoryLedgerPanel({
     setReversalReason('');
     setReversalRefId('');
     setReversalConfirmOpen(false);
-    setReversalError(null);
+    setReversalOutcome({ state: 'not_submitted' });
     setReversalSuccess(null);
     setReversalKey(generateIdempotencyKey());
   }, [contextKey]);
@@ -197,13 +219,27 @@ export function InventoryLedgerPanel({
       const token = detailGuardRef.current.begin();
       setLoadingDetail(true);
       setDetailError(null);
+      setSelectedBatchLegs([]);
+      setBatchLegsStatus('idle');
+      setMovementLegsMap({});
+      setMovementLegsError(null);
       try {
-        const res = await getInventoryTransaction(txId, {
-          ...clientOptions,
-          signal: token.signal,
-        });
+        const reqOpts = { ...clientOptions, signal: token.signal };
+        const [res, legsOutcome] = await Promise.all([
+          getInventoryTransaction(txId, reqOpts),
+          getTransactionBatchLegs(txId, reqOpts)
+            .then((legsRes) => ({ status: 'loaded' as const, items: legsRes.data.items }))
+            .catch((err) => {
+              if (err instanceof InventoryApiError && (err.statusCode === 401 || err.statusCode === 403)) {
+                throw err;
+              }
+              return { status: 'unavailable' as const, items: [] as readonly BatchLinkedMovementRef[] };
+            }),
+        ]);
         if (!token.isCurrent()) return;
         setSelectedDetail(res.data);
+        setSelectedBatchLegs(legsOutcome.items);
+        setBatchLegsStatus(legsOutcome.status);
       } catch (err) {
         if (isInventoryAbortedError(err) || !token.isCurrent()) return;
         if (err instanceof InventoryApiError && (err.statusCode === 401 || err.statusCode === 403)) {
@@ -216,6 +252,23 @@ export function InventoryLedgerPanel({
         });
       } finally {
         if (token.isCurrent()) setLoadingDetail(false);
+      }
+    },
+    [clientOptions, onAuthFailure],
+  );
+
+  const loadMovementLegs = useCallback(
+    async (movementId: string) => {
+      setMovementLegsError(null);
+      try {
+        const res = await getMovementBatchLegs(movementId, clientOptions);
+        setMovementLegsMap((prev) => ({ ...prev, [movementId]: res.data.items }));
+      } catch (err) {
+        if (err instanceof InventoryApiError && (err.statusCode === 401 || err.statusCode === 403)) {
+          onAuthFailure(err);
+          return;
+        }
+        setMovementLegsError(formatInventoryErrorMessage(err));
       }
     },
     [clientOptions, onAuthFailure],
@@ -234,21 +287,28 @@ export function InventoryLedgerPanel({
     setReversalReason('');
     setReversalRefId('');
     setReversalConfirmOpen(false);
-    setReversalError(null);
+    setReversalOutcome({ state: 'not_submitted' });
     setReversalSuccess(null);
     setReversalKey(generateIdempotencyKey());
   }
 
   async function handleConfirmReversal() {
-    if (!reversalTargetId || reversalSubmitting) return;
+    if (!reversalTargetId || reversalSubmitting || reversalInFlightRef.current) return;
     const trimmedReason = reversalReason.trim();
     if (trimmedReason.length === 0) {
-      setReversalError({ message: 'A reason is required to post a full transaction reversal.' });
+      setReversalOutcome({
+        state: 'rejected_before_commit',
+        detail: 'A reason is required to post a full transaction reversal.',
+      });
       return;
     }
 
+    reversalInFlightRef.current = true;
     setReversalSubmitting(true);
-    setReversalError(null);
+    setReversalOutcome({
+      state: 'pending',
+      detail: 'Sending full reversal to server…',
+    });
     try {
       const res = await reverseInventoryTransaction(
         reversalTargetId,
@@ -259,7 +319,12 @@ export function InventoryLedgerPanel({
         reversalKey,
         clientOptions,
       );
+      const classified = classifyCommittedMutation(res.data);
       setReversalSuccess(res.data);
+      setReversalOutcome({
+        state: classified.state,
+        detail: classified.summary,
+      });
       setReversalConfirmOpen(false);
       setReversalKey(generateIdempotencyKey());
       onMutationCommitted(res.data);
@@ -268,15 +333,23 @@ export function InventoryLedgerPanel({
       void loadDetail(res.data.transaction.id);
     } catch (err) {
       if (err instanceof InventoryApiError && (err.statusCode === 401 || err.statusCode === 403)) {
+        setReversalOutcome({
+          state: 'rejected_before_commit',
+          detail: formatInventoryErrorMessage(err),
+          code: err.inventoryCode ?? err.apiCode,
+        });
         onAuthFailure(err);
         return;
       }
-      // Keep the same idempotency key so an explicit user retry of the identical draft is safe.
-      setReversalError({
-        message: formatInventoryErrorMessage(err),
+      const classified = classifyMutationFailure(err);
+      // Retain the exact idempotencyKey so an explicit retry of the same logical reversal is safe.
+      setReversalOutcome({
+        state: classified.state,
+        detail: classified.summary,
         code: err instanceof InventoryApiError ? err.inventoryCode ?? err.apiCode : undefined,
       });
     } finally {
+      reversalInFlightRef.current = false;
       setReversalSubmitting(false);
     }
   }
@@ -462,7 +535,10 @@ export function InventoryLedgerPanel({
                 onChange={(e) => {
                   setReversalReason(e.target.value);
                   setReversalConfirmOpen(false);
-                  setReversalKey(generateIdempotencyKey());
+                  if (reversalOutcome.state !== 'outcome_unknown') {
+                    setReversalOutcome({ state: 'not_submitted' });
+                    setReversalKey(generateIdempotencyKey());
+                  }
                 }}
                 placeholder="e.g. Entered against wrong supplier GRN"
                 className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-amber-300 rounded-md focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-700"
@@ -476,12 +552,16 @@ export function InventoryLedgerPanel({
               <input
                 id="inv-rev-ref"
                 type="text"
+                dir="ltr"
                 value={reversalRefId}
                 disabled={reversalSubmitting}
                 onChange={(e) => {
                   setReversalRefId(e.target.value);
                   setReversalConfirmOpen(false);
-                  setReversalKey(generateIdempotencyKey());
+                  if (reversalOutcome.state !== 'outcome_unknown') {
+                    setReversalOutcome({ state: 'not_submitted' });
+                    setReversalKey(generateIdempotencyKey());
+                  }
                 }}
                 placeholder="e.g. rev-ticket-104"
                 className="w-full px-3 py-2 text-sm font-mono text-slate-900 bg-white border border-amber-300 rounded-md focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-700"
@@ -489,18 +569,21 @@ export function InventoryLedgerPanel({
             </div>
           </div>
 
-          <p className="text-[11px] font-mono text-amber-800">
+          <p className="text-[11px] font-mono text-amber-800" dir="ltr">
             Idempotency-Key: {reversalKey}
           </p>
 
-          {reversalError && (
-            <InventoryInlineError message={reversalError.message} code={reversalError.code} />
-          )}
+          <MutationOutcomeBanner
+            state={reversalOutcome.state}
+            detail={reversalOutcome.detail}
+            code={reversalOutcome.code}
+          />
 
           {reversalSuccess && (
             <div className="space-y-2">
               <div
                 role="status"
+                aria-live="polite"
                 className="border border-emerald-200 bg-emerald-50/80 rounded-md px-3.5 py-2.5 text-xs text-emerald-950"
               >
                 <span className="font-semibold">
@@ -508,9 +591,20 @@ export function InventoryLedgerPanel({
                     ? 'Idempotent replay returned existing reversal'
                     : 'Full reversal posted'}
                 </span>{' '}
-                · <span className="font-mono">{reversalSuccess.transaction.id}</span>
+                · <span className="font-mono" dir="ltr">{reversalSuccess.transaction.id}</span>
+                {reversalSuccess.batchLegs && reversalSuccess.batchLegs.length > 0 && (
+                  <span>
+                    {' '}
+                    · Preserved batch legs: {reversalSuccess.batchLegs.length}
+                  </span>
+                )}
               </div>
               <ProjectionSyncNotice projectionSync={reversalSuccess.projectionSync} />
+              {reversalSuccess.batchProjectionSync && (
+                <BatchProjectionSyncNotice
+                  batchProjectionSync={reversalSuccess.batchProjectionSync}
+                />
+              )}
             </div>
           )}
 
@@ -521,10 +615,15 @@ export function InventoryLedgerPanel({
                 disabled={reversalSubmitting || reversalSuccess !== null}
                 onClick={() => {
                   if (reversalReason.trim().length === 0) {
-                    setReversalError({ message: 'Enter a reversal reason before continuing.' });
+                    setReversalOutcome({
+                      state: 'rejected_before_commit',
+                      detail: 'Enter a reversal reason before continuing.',
+                    });
                     return;
                   }
-                  setReversalError(null);
+                  if (reversalOutcome.state !== 'outcome_unknown') {
+                    setReversalOutcome({ state: 'not_submitted' });
+                  }
                   setReversalConfirmOpen(true);
                 }}
                 className="px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
@@ -602,31 +701,107 @@ export function InventoryLedgerPanel({
                       <th className="py-2 px-3 whitespace-nowrap">Bucket</th>
                       <th className="py-2 px-3 text-right whitespace-nowrap">Quantity</th>
                       <th className="py-2 px-3 whitespace-nowrap">Base Unit</th>
+                      <th className="py-2 px-3 text-right whitespace-nowrap">Batch Legs</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200 font-mono tabular-nums text-slate-800">
-                    {selectedDetail.movements.map((m) => (
-                      <tr key={m.id}>
-                        <td className="py-2 px-3 whitespace-nowrap">{m.sequence ?? '—'}</td>
-                        <td className="py-2 px-3 whitespace-nowrap">{m.productId}</td>
-                        <td className="py-2 px-3 font-sans whitespace-nowrap">
-                          {formatMovementTypeLabel(m.movementType)}
-                        </td>
-                        <td className="py-2 px-3 font-semibold whitespace-nowrap">
-                          {formatDirectionLabel(m.direction)}
-                        </td>
-                        <td className="py-2 px-3 font-sans whitespace-nowrap">
-                          {formatBucketLabel(m.bucket)}
-                        </td>
-                        <td className="py-2 px-3 text-right whitespace-nowrap">
-                          {formatScaledInventoryQuantity(m.quantity)}{' '}
-                          <span className="text-[11px] text-slate-500">({m.quantity})</span>
-                        </td>
-                        <td className="py-2 px-3 whitespace-nowrap">{m.baseUnitId}</td>
-                      </tr>
-                    ))}
+                  <tbody className="divide-y divide-slate-200 font-mono tabular-nums text-slate-800" dir="ltr">
+                    {selectedDetail.movements.map((m) => {
+                      const movLegs = movementLegsMap[m.id];
+                      return (
+                        <tr key={m.id}>
+                          <td className="py-2 px-3 whitespace-nowrap">{m.sequence ?? '—'}</td>
+                          <td className="py-2 px-3 whitespace-nowrap">{m.productId}</td>
+                          <td className="py-2 px-3 font-sans whitespace-nowrap">
+                            {formatMovementTypeLabel(m.movementType)}
+                          </td>
+                          <td className="py-2 px-3 font-semibold whitespace-nowrap">
+                            {formatDirectionLabel(m.direction)}
+                          </td>
+                          <td className="py-2 px-3 font-sans whitespace-nowrap">
+                            {formatBucketLabel(m.bucket)}
+                          </td>
+                          <td className="py-2 px-3 text-right whitespace-nowrap">
+                            {formatScaledInventoryQuantity(m.quantity)}{' '}
+                            <span className="text-[11px] text-slate-500">({m.quantity})</span>
+                          </td>
+                          <td className="py-2 px-3 whitespace-nowrap">{m.baseUnitId}</td>
+                          <td className="py-2 px-3 text-right font-sans whitespace-nowrap">
+                            {movLegs ? (
+                              <span className="font-mono text-[11px] text-slate-700">
+                                {movLegs.length === 0
+                                  ? '0'
+                                  : movLegs.map((l) => `${l.batchId}:${formatScaledInventoryQuantity(l.quantity)}`).join(', ')}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => void loadMovementLegs(m.id)}
+                                className="text-xs font-medium text-slate-900 hover:underline cursor-pointer"
+                              >
+                                Trace
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
+              </div>
+
+              {movementLegsError && <InventoryInlineError message={movementLegsError} />}
+
+              <div className="space-y-2 border-t border-slate-200 pt-3">
+                <h4 className="text-xs font-semibold text-slate-900">
+                  Transaction Batch Traceability Legs ({selectedBatchLegs.length})
+                </h4>
+                {batchLegsStatus === 'unavailable' ? (
+                  <p className="text-xs text-slate-500">
+                    Batch leg traceability endpoint was unavailable for this transaction.
+                  </p>
+                ) : selectedBatchLegs.length === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    Unbatched transaction (0 batch-linked legs committed).
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto border border-slate-200 rounded-md">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-slate-50/70 text-slate-500 font-medium">
+                          <th className="py-2 px-3 whitespace-nowrap">Movement ID</th>
+                          <th className="py-2 px-3 whitespace-nowrap">Batch ID</th>
+                          <th className="py-2 px-3 whitespace-nowrap">Dir</th>
+                          <th className="py-2 px-3 whitespace-nowrap">Bucket</th>
+                          <th className="py-2 px-3 text-right whitespace-nowrap">Quantity</th>
+                          <th className="py-2 px-3 whitespace-nowrap">Reversal Link</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200 font-mono tabular-nums text-slate-800" dir="ltr">
+                        {selectedBatchLegs.map((leg) => (
+                          <tr key={`${leg.movementId}-${leg.batchId}`}>
+                            <td className="py-2 px-3 whitespace-nowrap">{leg.movementId}</td>
+                            <td className="py-2 px-3 whitespace-nowrap font-medium text-slate-900">
+                              {leg.batchId}
+                            </td>
+                            <td className="py-2 px-3 font-semibold whitespace-nowrap">
+                              {formatDirectionLabel(leg.direction)}
+                            </td>
+                            <td className="py-2 px-3 font-sans whitespace-nowrap">
+                              {formatBucketLabel(leg.bucket)}
+                            </td>
+                            <td className="py-2 px-3 text-right whitespace-nowrap">
+                              {formatScaledInventoryQuantity(leg.quantity)}{' '}
+                              <span className="text-[11px] text-slate-500">({leg.quantity})</span>
+                            </td>
+                            <td className="py-2 px-3 whitespace-nowrap text-[11px] text-slate-600">
+                              {leg.reversesBatchId ? `Reverses ${leg.reversesBatchId}` : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
             </div>
           )}
