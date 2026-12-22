@@ -42,8 +42,22 @@ import { InMemoryProductBatchRepository } from './modules/core-distribution/inve
 import { InMemoryStockBalanceProjectionRepository } from './modules/core-distribution/inventory/inMemoryProjectionRepository.ts';
 import { InMemoryStockLedgerRepository } from './modules/core-distribution/inventory/inMemoryRepository.ts';
 import { StockBalanceProjectionService } from './modules/core-distribution/inventory/projectionService.ts';
+import type { StockLedgerRepository } from './modules/core-distribution/inventory/repository.ts';
 import { createInventoryRouter } from './modules/core-distribution/inventory/router.ts';
 import { StockLedgerService } from './modules/core-distribution/inventory/service.ts';
+import { InMemoryWarehouseRepository } from './modules/core-distribution/inventory/inMemoryWarehouseRepository.ts';
+import type { WarehouseAvailabilityPlanningService } from './modules/core-distribution/inventory/warehouseAvailabilityPlanning.ts';
+import {
+  InMemoryWarehouseStockProjectionStore,
+  WarehouseStockProjectionService,
+} from './modules/core-distribution/inventory/warehouseProjection.ts';
+import { WarehouseRegistryService } from './modules/core-distribution/inventory/warehouseRegistryService.ts';
+import type { WarehouseRepository } from './modules/core-distribution/inventory/warehouseRepository.ts';
+import {
+  createWarehouseRouter,
+  type WarehouseAccessResolver,
+} from './modules/core-distribution/inventory/warehouseRouter.ts';
+import type { WarehouseLifecycleStatus } from '../src/shared/warehouse.ts';
 import { DOMAIN_MODULES } from './modules/index.ts';
 import { createHealthRouter } from './routes/health.ts';
 
@@ -54,11 +68,21 @@ export interface CreateApiAppOptions {
   readonly packagingService?: PackagingService;
   readonly barcodeService?: BarcodeService;
   readonly stockLedgerService?: StockLedgerService;
+  readonly stockLedgerRepository?: StockLedgerRepository;
   readonly stockBalanceProjectionService?: StockBalanceProjectionService;
   readonly batchRepository?: ProductBatchRepository;
   readonly batchProjectionService?: BatchBalanceProjectionService;
+  readonly warehouseRepository?: WarehouseRepository;
+  readonly warehouseRegistryService?: WarehouseRegistryService;
+  readonly warehouseProjectionStore?: InMemoryWarehouseStockProjectionStore;
+  readonly warehouseProjectionService?: WarehouseStockProjectionService;
+  readonly warehouseAvailabilityPlanningService?: WarehouseAvailabilityPlanningService;
   readonly resolvePrincipal?: PrincipalResolver;
+  readonly resolveWarehouseAccess?: WarehouseAccessResolver;
+  readonly initialWarehouseStatus?: WarehouseLifecycleStatus;
   readonly catalogueIdempotencyStore?: InMemoryIdempotencyStore;
+  readonly warehouseIdempotencyStore?: InMemoryIdempotencyStore;
+  readonly warehouseClock?: () => string;
 }
 
 export function createApiApp(env: ServerEnvConfig, options: CreateApiAppOptions = {}): Express {
@@ -197,6 +221,37 @@ export function createApiApp(env: ServerEnvConfig, options: CreateApiAppOptions 
       batchRepository,
       batchProjectionService,
       resolvePrincipal: options.resolvePrincipal,
+    }),
+  );
+
+  // P3.6.7 Warehouse API (fails closed: 401 without verified principal, 403 without warehouse access resolver, 501 without explicit initial status)
+  const warehouseLedgerRepo = options.stockLedgerRepository ?? defaultLedgerRepo;
+  const warehouseRepository = options.warehouseRepository ?? new InMemoryWarehouseRepository();
+  const warehouseRegistryService =
+    options.warehouseRegistryService ?? new WarehouseRegistryService(warehouseRepository);
+  const warehouseProjectionStore =
+    options.warehouseProjectionStore ?? new InMemoryWarehouseStockProjectionStore();
+  const warehouseProjectionService =
+    options.warehouseProjectionService ??
+    new WarehouseStockProjectionService({
+      ledgerRepository: warehouseLedgerRepo,
+      store: warehouseProjectionStore,
+    });
+
+  app.use(
+    '/api/warehouses',
+    createWarehouseRouter({
+      registryService: warehouseRegistryService,
+      warehouseRepository,
+      projectionStore: warehouseProjectionStore,
+      projectionService: warehouseProjectionService,
+      ledgerRepository: warehouseLedgerRepo,
+      availabilityPlanningService: options.warehouseAvailabilityPlanningService,
+      resolvePrincipal: options.resolvePrincipal,
+      resolveWarehouseAccess: options.resolveWarehouseAccess,
+      initialWarehouseStatus: options.initialWarehouseStatus,
+      idempotencyStore: options.warehouseIdempotencyStore,
+      clock: options.warehouseClock,
     }),
   );
 
