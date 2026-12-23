@@ -57,6 +57,10 @@ import {
   createWarehouseRouter,
   type WarehouseAccessResolver,
 } from './modules/core-distribution/inventory/warehouseRouter.ts';
+import {
+  createDistributionSecurityRouter,
+  type DistributionAuditSink,
+} from './modules/core-distribution/inventory/distributionSecurityRouter.ts';
 import type { WarehouseLifecycleStatus } from '../src/shared/warehouse.ts';
 import { DOMAIN_MODULES } from './modules/index.ts';
 import { createHealthRouter } from './routes/health.ts';
@@ -83,6 +87,8 @@ export interface CreateApiAppOptions {
   readonly catalogueIdempotencyStore?: InMemoryIdempotencyStore;
   readonly warehouseIdempotencyStore?: InMemoryIdempotencyStore;
   readonly warehouseClock?: () => string;
+  readonly distributionAuditSink?: DistributionAuditSink;
+  readonly distributionClock?: () => string;
 }
 
 export function createApiApp(env: ServerEnvConfig, options: CreateApiAppOptions = {}): Express {
@@ -252,6 +258,17 @@ export function createApiApp(env: ServerEnvConfig, options: CreateApiAppOptions 
       initialWarehouseStatus: options.initialWarehouseStatus,
       idempotencyStore: options.warehouseIdempotencyStore,
       clock: options.warehouseClock,
+    }),
+  );
+
+  // P3.7.10 Secure Distribution API (fails closed: 401 without verified principal, 403 without warehouse access resolver, 403 on blocked mutations)
+  app.use(
+    '/api/distribution',
+    createDistributionSecurityRouter({
+      resolvePrincipal: options.resolvePrincipal,
+      resolveWarehouseAccess: options.resolveWarehouseAccess,
+      auditSink: options.distributionAuditSink,
+      clock: options.distributionClock,
     }),
   );
 

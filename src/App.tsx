@@ -14,6 +14,7 @@ import {
   Package,
   RefreshCw,
   ShieldCheck,
+  Truck,
   Warehouse,
   X,
 } from 'lucide-react';
@@ -31,12 +32,14 @@ import { CompatibilityView } from './components/CompatibilityView.tsx';
 import { CatalogueView } from './components/catalogue/CatalogueView.tsx';
 import { InventoryView } from './components/inventory/InventoryView.tsx';
 import { WarehousesView } from './components/warehouses/WarehousesView.tsx';
+import { DistributionView } from './components/distribution/DistributionView.tsx';
 
 type NavSection =
   | 'overview'
   | 'catalogue'
   | 'inventory'
   | 'warehouses'
+  | 'distribution'
   | 'domains'
   | 'precision'
   | 'contracts'
@@ -51,6 +54,7 @@ const NAV_ITEMS: readonly {
   { id: 'catalogue', label: 'Catalogue', icon: Package },
   { id: 'inventory', label: 'Inventory', icon: Boxes },
   { id: 'warehouses', label: 'Warehouses', icon: Warehouse },
+  { id: 'distribution', label: 'Distribution', icon: Truck },
   { id: 'domains', label: 'Domains', icon: GitBranch },
   { id: 'precision', label: 'Precision Math', icon: Calculator },
   { id: 'contracts', label: 'API & Events', icon: FileCode2 },
@@ -247,6 +251,8 @@ export default function App() {
           {section === 'inventory' && <InventoryView />}
 
           {section === 'warehouses' && <WarehousesView />}
+
+          {section === 'distribution' && <DistributionView />}
 
           {section === 'domains' && (
             <DomainsView

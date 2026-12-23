@@ -25,6 +25,17 @@ export const globalErrorHandler: ErrorRequestHandler = (err, req, res, next) => 
     return;
   }
 
+  const isPayloadTooLarge =
+    typeof err === 'object' &&
+    err !== null &&
+    ((err as { type?: string }).type === 'entity.too.large' ||
+      (err as { status?: number }).status === 413);
+
+  if (isPayloadTooLarge) {
+    sendError(req, res, 413, ApiErrorCode.BadRequest, 'Request payload exceeds maximum allowed size.');
+    return;
+  }
+
   console.error('[DISTROVA] Unhandled request error:', {
     requestId: req.distrovaContext?.requestId,
     method: req.method,
