@@ -13,6 +13,7 @@ import {
   LineChart,
   Menu,
   Package,
+  Receipt,
   RefreshCw,
   ShieldCheck,
   Truck,
@@ -35,6 +36,7 @@ import { InventoryView } from './components/inventory/InventoryView.tsx';
 import { WarehousesView } from './components/warehouses/WarehousesView.tsx';
 import { DistributionView } from './components/distribution/DistributionView.tsx';
 import { IntelligenceView } from './components/intelligence/IntelligenceView.tsx';
+import { CostIntelligenceView } from './components/cost-intelligence/CostIntelligenceView.tsx';
 
 type NavSection =
   | 'overview'
@@ -43,6 +45,7 @@ type NavSection =
   | 'warehouses'
   | 'distribution'
   | 'intelligence'
+  | 'cost-intelligence'
   | 'domains'
   | 'precision'
   | 'contracts'
@@ -59,6 +62,7 @@ const NAV_ITEMS: readonly {
   { id: 'warehouses', label: 'Warehouses', icon: Warehouse },
   { id: 'distribution', label: 'Distribution', icon: Truck },
   { id: 'intelligence', label: 'Intelligence', icon: LineChart },
+  { id: 'cost-intelligence', label: 'Cost Intelligence', icon: Receipt },
   { id: 'domains', label: 'Domains', icon: GitBranch },
   { id: 'precision', label: 'Precision Math', icon: Calculator },
   { id: 'contracts', label: 'API & Events', icon: FileCode2 },
@@ -259,6 +263,8 @@ export default function App() {
           {section === 'distribution' && <DistributionView />}
 
           {section === 'intelligence' && <IntelligenceView />}
+
+          {section === 'cost-intelligence' && <CostIntelligenceView />}
 
           {section === 'domains' && (
             <DomainsView
