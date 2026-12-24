@@ -10,6 +10,7 @@ import {
   FileCode2,
   GitBranch,
   LayoutGrid,
+  LineChart,
   Menu,
   Package,
   RefreshCw,
@@ -33,6 +34,7 @@ import { CatalogueView } from './components/catalogue/CatalogueView.tsx';
 import { InventoryView } from './components/inventory/InventoryView.tsx';
 import { WarehousesView } from './components/warehouses/WarehousesView.tsx';
 import { DistributionView } from './components/distribution/DistributionView.tsx';
+import { IntelligenceView } from './components/intelligence/IntelligenceView.tsx';
 
 type NavSection =
   | 'overview'
@@ -40,6 +42,7 @@ type NavSection =
   | 'inventory'
   | 'warehouses'
   | 'distribution'
+  | 'intelligence'
   | 'domains'
   | 'precision'
   | 'contracts'
@@ -55,6 +58,7 @@ const NAV_ITEMS: readonly {
   { id: 'inventory', label: 'Inventory', icon: Boxes },
   { id: 'warehouses', label: 'Warehouses', icon: Warehouse },
   { id: 'distribution', label: 'Distribution', icon: Truck },
+  { id: 'intelligence', label: 'Intelligence', icon: LineChart },
   { id: 'domains', label: 'Domains', icon: GitBranch },
   { id: 'precision', label: 'Precision Math', icon: Calculator },
   { id: 'contracts', label: 'API & Events', icon: FileCode2 },
@@ -253,6 +257,8 @@ export default function App() {
           {section === 'warehouses' && <WarehousesView />}
 
           {section === 'distribution' && <DistributionView />}
+
+          {section === 'intelligence' && <IntelligenceView />}
 
           {section === 'domains' && (
             <DomainsView

@@ -61,6 +61,14 @@ import {
   createDistributionSecurityRouter,
   type DistributionAuditSink,
 } from './modules/core-distribution/inventory/distributionSecurityRouter.ts';
+import {
+  createIntelligenceSecurityRouter,
+  type IntelligenceAuditSink,
+} from './modules/operational-intelligence/intelligenceSecurityRouter.ts';
+import {
+  createCostIntelligenceSecurityRouter,
+  type CostIntelligenceAuditSink,
+} from './modules/operational-intelligence/costIntelligenceSecurityRouter.ts';
 import type { WarehouseLifecycleStatus } from '../src/shared/warehouse.ts';
 import { DOMAIN_MODULES } from './modules/index.ts';
 import { createHealthRouter } from './routes/health.ts';
@@ -89,6 +97,10 @@ export interface CreateApiAppOptions {
   readonly warehouseClock?: () => string;
   readonly distributionAuditSink?: DistributionAuditSink;
   readonly distributionClock?: () => string;
+  readonly intelligenceAuditSink?: IntelligenceAuditSink;
+  readonly intelligenceClock?: () => string;
+  readonly costIntelligenceAuditSink?: CostIntelligenceAuditSink;
+  readonly costIntelligenceClock?: () => string;
 }
 
 export function createApiApp(env: ServerEnvConfig, options: CreateApiAppOptions = {}): Express {
@@ -269,6 +281,28 @@ export function createApiApp(env: ServerEnvConfig, options: CreateApiAppOptions 
       resolveWarehouseAccess: options.resolveWarehouseAccess,
       auditSink: options.distributionAuditSink,
       clock: options.distributionClock,
+    }),
+  );
+
+  // P3.8.10 Secure Read-Only Intelligence & Insight Lifecycle API (fails closed: 401 unauth, 403 without MW-GAP-10 resolver, 501 unbacked reads, 403 blocked mutations)
+  app.use(
+    '/api/intelligence',
+    createIntelligenceSecurityRouter({
+      resolvePrincipal: options.resolvePrincipal,
+      resolveWarehouseAccess: options.resolveWarehouseAccess,
+      auditSink: options.intelligenceAuditSink,
+      clock: options.intelligenceClock,
+    }),
+  );
+
+  // P3.9.11 Secure Read-Only Cost Intelligence API (fails closed: 401 unauth, 403 without MW-GAP-10 resolver, 501 unbacked reads, 403 blocked mutations/activation)
+  app.use(
+    '/api/cost-intelligence',
+    createCostIntelligenceSecurityRouter({
+      resolvePrincipal: options.resolvePrincipal,
+      resolveWarehouseAccess: options.resolveWarehouseAccess,
+      auditSink: options.costIntelligenceAuditSink,
+      clock: options.costIntelligenceClock,
     }),
   );
 
