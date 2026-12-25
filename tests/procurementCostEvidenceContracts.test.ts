@@ -657,3 +657,359 @@ test('Rejects adversarial tenant, WH grant, PO/GRN/batch mismatch, unaccepted qt
     );
   }
 });
+
+test('Enforces cross-record supplier/product/unit bindings, self-supersession kind guard, free-goods de-duplication, and disputed PurchasePrice exclusion from invoice total', () => {
+  const base = makeBaseRecord();
+
+  // 1. Cross-supplier mismatch on same PO
+  const supContra = buildProcurementCostEvidenceBridge(
+    makeBaseRequest({
+      records: [
+        base,
+        makeBaseRecord({
+          evidenceId: asProcurementCostEvidenceId('pce-sup-bad'),
+          idempotencyKey: 'k-sup-bad',
+          supplierId: 'sup-p412-999' as SupplierId,
+          trace: { ...base.trace, goodsReceiptLineId: GRN_LINE_2, supplierInvoiceLineId: asSupplierInvoiceLineId('invl-p412-002') },
+          components: [makePurchaseComponent({ componentId: asProcurementCostComponentId('cmp-sup-bad') })],
+        }),
+      ],
+    }),
+  );
+  assert.equal(supContra.status, 'CONTRADICTORY');
+  assert.ok(supContra.findings.some((f) => f.code === CostBridgeErrorCode.SupplierMismatch));
+
+  // 2. Cross-product mismatch on same PO/invoice line binding
+  const prodContra = buildProcurementCostEvidenceBridge(
+    makeBaseRequest({
+      records: [
+        base,
+        makeBaseRecord({
+          evidenceId: asProcurementCostEvidenceId('pce-prod-bad'),
+          idempotencyKey: 'k-prod-bad',
+          productId: asProductId('prod-p412-other'),
+          trace: { ...base.trace, goodsReceiptLineId: GRN_LINE_2, supplierInvoiceLineId: asSupplierInvoiceLineId('invl-p412-002') },
+          components: [makePurchaseComponent({ componentId: asProcurementCostComponentId('cmp-prod-bad') })],
+        }),
+      ],
+    }),
+  );
+  assert.equal(prodContra.status, 'CONTRADICTORY');
+  assert.ok(prodContra.findings.some((f) => f.code === CostBridgeErrorCode.ProductMismatch));
+
+  // 3. Cross-unit mismatch on same PO/invoice line binding
+  const unitContra = buildProcurementCostEvidenceBridge(
+    makeBaseRequest({
+      records: [
+        base,
+        makeBaseRecord({
+          evidenceId: asProcurementCostEvidenceId('pce-unit-bad'),
+          idempotencyKey: 'k-unit-bad',
+          quantityBasis: { ...base.quantityBasis, baseUnitId: asUnitId('unit-carton') },
+          trace: { ...base.trace, goodsReceiptLineId: GRN_LINE_2, supplierInvoiceLineId: asSupplierInvoiceLineId('invl-p412-002') },
+          components: [makePurchaseComponent({ componentId: asProcurementCostComponentId('cmp-unit-bad') })],
+        }),
+      ],
+    }),
+  );
+  assert.equal(unitContra.status, 'CONTRADICTORY');
+  assert.ok(unitContra.findings.some((f) => f.code === CostBridgeErrorCode.UnitMismatch));
+
+  // 4. Self-supersession rejected on non-SUPERSEDED_EVIDENCE, allowed on SUPERSEDED_EVIDENCE
+  const map = new Map([[base.evidenceId, base]]);
+  const badSelfSupersede = validateCostCorrectionChain(
+    [
+      {
+        correctionId: asProcurementCostCorrectionId('corr-self-bad'),
+        idempotencyKey: 'idem-self-bad',
+        tenantId: TENANT_A,
+        warehouseId: WH_1,
+        supplierId: SUP_1,
+        productId: PROD_1,
+        batchId: BATCH_1,
+        correctionKind: 'SUPPLIER_PRICE_DISCREPANCY',
+        originalEvidenceId: base.evidenceId,
+        supersedesEvidenceId: base.evidenceId,
+        previousComponentId: null,
+        previousMatchOutcome: 'MATCHED',
+        updatedMatchOutcome: 'DISPUTED',
+        creditNoteId: null,
+        currency: 'PKR',
+        deltaAmountPaisa: asPaisa(-1_000n),
+        deltaQuantity: null,
+        reason: 'Must reject self-supersession on non-SUPERSEDED_EVIDENCE kind.',
+        occurredAtIso: '2026-12-24T09:45:00.000Z',
+        recordedBy: ACTOR_1,
+        supportingDocRefs: ['doc-1'],
+        isFinancialReversal: false,
+        isInventoryMovement: false,
+        isAccountingAdjustment: false,
+      },
+    ],
+    map,
+    TENANT_A,
+  );
+  assert.equal(badSelfSupersede.valid, false);
+  assert.ok(badSelfSupersede.findings.some((f) => f.code === CostBridgeErrorCode.InvalidCorrectionChain));
+
+  const validSelfSupersede = validateCostCorrectionChain(
+    [
+      {
+        correctionId: asProcurementCostCorrectionId('corr-self-ok'),
+        idempotencyKey: 'idem-self-ok',
+        tenantId: TENANT_A,
+        warehouseId: WH_1,
+        supplierId: SUP_1,
+        productId: PROD_1,
+        batchId: BATCH_1,
+        correctionKind: 'SUPERSEDED_EVIDENCE',
+        originalEvidenceId: base.evidenceId,
+        supersedesEvidenceId: base.evidenceId,
+        previousComponentId: null,
+        previousMatchOutcome: 'MATCHED',
+        updatedMatchOutcome: 'MATCHED_WITH_DISCLOSED_VARIANCE',
+        creditNoteId: null,
+        currency: 'PKR',
+        deltaAmountPaisa: null,
+        deltaQuantity: null,
+        reason: 'Supersedes original evidence without mutating it.',
+        occurredAtIso: '2026-12-24T09:45:00.000Z',
+        recordedBy: ACTOR_1,
+        supportingDocRefs: ['doc-2'],
+        isFinancialReversal: false,
+        isInventoryMovement: false,
+        isAccountingAdjustment: false,
+      },
+    ],
+    map,
+    TENANT_A,
+  );
+  assert.equal(validSelfSupersede.valid, true);
+
+  // 5. Multiple FreeGoodsEvidence components do not double-count freeGoodsQtyNotValued,
+  //    and disputed PurchasePrice is excluded from P3.9.2 supplierInvoices totalAmount
+  const mixedRes = buildProcurementCostEvidenceBridge(
+    makeBaseRequest({
+      records: [
+        makeBaseRecord({
+          quantityBasis: {
+            ...base.quantityBasis,
+            freeGoodsQty: asScaledQuantity(1_000n),
+          },
+          components: [
+            makePurchaseComponent({
+              componentId: asProcurementCostComponentId('cmp-pp-eligible'),
+              extendedAmountPaisa: asPaisa(100_000n),
+            }),
+            makePurchaseComponent({
+              componentId: asProcurementCostComponentId('cmp-pp-disputed'),
+              extendedAmountPaisa: asPaisa(25_000n),
+              isDisputed: true,
+            }),
+            makePurchaseComponent({
+              componentId: asProcurementCostComponentId('cmp-fg-a'),
+              componentClass: ProcurementCostComponentClass.FreeGoodsEvidence,
+              schemeRefCode: 'SCHEME-A',
+              extendedAmountPaisa: null,
+              unitOrRateDecimal: null,
+              treatmentDecision: 'UNRESOLVED_POLICY_REQUIRED',
+              treatmentPolicyRef: null,
+            }),
+            makePurchaseComponent({
+              componentId: asProcurementCostComponentId('cmp-fg-b'),
+              componentClass: ProcurementCostComponentClass.FreeGoodsEvidence,
+              schemeRefCode: 'SCHEME-B',
+              extendedAmountPaisa: null,
+              unitOrRateDecimal: null,
+              treatmentDecision: 'UNRESOLVED_POLICY_REQUIRED',
+              treatmentPolicyRef: null,
+            }),
+          ],
+        }),
+      ],
+    }),
+  );
+  assert.equal(mixedRes.valid, true);
+  assert.equal(mixedRes.value?.outcome, 'PARTIALLY_ELIGIBLE_WITH_EXCLUSIONS');
+  assert.equal(mixedRes.value?.rawAggregation?.eligiblePurchasePriceTotalPaisa, asPaisa(100_000n));
+  assert.equal(mixedRes.value?.rawAggregation?.freeGoodsQtyNotValued, asScaledQuantity(1_000n));
+  assert.equal(
+    mixedRes.value?.p392Snapshot?.supplierInvoices[0].totalAmount.value?.paisaInteger,
+    '100000',
+  );
+});
+
+test('P414-F01 enforces both isRatifiedByOwner === true and non-empty ratificationEvidenceRef on conditional cost components only', () => {
+  const basePolicy = makeBaseRecord().policyRef;
+  const conditionalComponents: readonly ProcurementCostComponentEvidence[] = [
+    makePurchaseComponent({
+      componentId: asProcurementCostComponentId('cmp-pp-noncond'),
+      extendedAmountPaisa: asPaisa(100_000n),
+    }),
+    makePurchaseComponent({
+      componentId: asProcurementCostComponentId('cmp-disc-cond'),
+      componentClass: ProcurementCostComponentClass.DiscountOrRebate,
+      discountKind: 'on_invoice_trade_discount',
+      discountTiming: 'ON_INVOICE',
+      discountVerifiedByPo: true,
+      extendedAmountPaisa: asPaisa(5_000n),
+      unitOrRateDecimal: makeRate('5'),
+      treatmentDecision: 'CAPITALIZABLE_BY_RATIFIED_POLICY',
+      treatmentPolicyRef: 'pol-disc-v1',
+    }),
+    makePurchaseComponent({
+      componentId: asProcurementCostComponentId('cmp-frt-cond'),
+      componentClass: ProcurementCostComponentClass.FreightAndHandling,
+      freightKind: 'freight',
+      extendedAmountPaisa: asPaisa(12_000n),
+      unitOrRateDecimal: null,
+      treatmentDecision: 'CAPITALIZABLE_BY_RATIFIED_POLICY',
+      treatmentPolicyRef: 'pol-frt-v1',
+    }),
+    makePurchaseComponent({
+      componentId: asProcurementCostComponentId('cmp-tax-cond'),
+      componentClass: ProcurementCostComponentClass.TaxDeclaration,
+      taxKind: 'gst',
+      taxRecoverabilityStatus: TaxRecoverabilityStatus.NonRecoverable,
+      extendedAmountPaisa: asPaisa(18_000n),
+      unitOrRateDecimal: makeRate('18'),
+      treatmentDecision: 'CAPITALIZABLE_BY_RATIFIED_POLICY',
+      treatmentPolicyRef: 'pol-tax-v1',
+    }),
+  ];
+
+  const basePolicyWithRefs = {
+    ...basePolicy,
+    landedCostCapitalizationPolicyRef: 'pol-lca-v1',
+    discountAccountingPolicyRef: 'pol-disc-acct-v1',
+    taxRecoverabilityPolicyRef: 'pol-tax-rec-v1',
+  };
+
+  const invalidCases: readonly { label: string; policyRef: ProcurementCostEvidenceRecord['policyRef'] }[] = [
+    {
+      label: 'isRatifiedByOwner false with non-null evidence ref',
+      policyRef: { ...basePolicyWithRefs, isRatifiedByOwner: false, ratificationEvidenceRef: 'rat-doc-001' },
+    },
+    {
+      label: 'isRatifiedByOwner true with null evidence ref',
+      policyRef: { ...basePolicyWithRefs, isRatifiedByOwner: true, ratificationEvidenceRef: null },
+    },
+    {
+      label: 'isRatifiedByOwner true with empty evidence ref',
+      policyRef: { ...basePolicyWithRefs, isRatifiedByOwner: true, ratificationEvidenceRef: '' },
+    },
+    {
+      label: 'isRatifiedByOwner true with whitespace-only evidence ref',
+      policyRef: { ...basePolicyWithRefs, isRatifiedByOwner: true, ratificationEvidenceRef: '   \t\n ' },
+    },
+    {
+      label: 'malformed string isRatifiedByOwner',
+      policyRef: {
+        ...basePolicyWithRefs,
+        isRatifiedByOwner: 'true' as unknown as boolean,
+        ratificationEvidenceRef: 'rat-doc-001',
+      },
+    },
+    {
+      label: 'missing isRatifiedByOwner property',
+      policyRef: (() => {
+        const clone = { ...basePolicyWithRefs, ratificationEvidenceRef: 'rat-doc-001' } as Record<string, unknown>;
+        delete clone.isRatifiedByOwner;
+        return clone as unknown as ProcurementCostEvidenceRecord['policyRef'];
+      })(),
+    },
+    {
+      label: 'malformed numeric ratificationEvidenceRef',
+      policyRef: {
+        ...basePolicyWithRefs,
+        isRatifiedByOwner: true,
+        ratificationEvidenceRef: 12345 as unknown as string,
+      },
+    },
+    {
+      label: 'missing ratificationEvidenceRef property',
+      policyRef: (() => {
+        const clone = { ...basePolicyWithRefs, isRatifiedByOwner: true } as Record<string, unknown>;
+        delete clone.ratificationEvidenceRef;
+        return clone as unknown as ProcurementCostEvidenceRecord['policyRef'];
+      })(),
+    },
+  ];
+
+  const conditionalIds = ['cmp-disc-cond', 'cmp-frt-cond', 'cmp-tax-cond'].map(asProcurementCostComponentId);
+
+  for (const tc of invalidCases) {
+    const req = makeBaseRequest({
+      records: [
+        makeBaseRecord({
+          components: conditionalComponents,
+          policyRef: tc.policyRef,
+        }),
+      ],
+    });
+    const res = buildProcurementCostEvidenceBridge(req);
+    assert.equal(res.valid, true, tc.label);
+    assert.equal(res.value?.outcome, 'PARTIALLY_ELIGIBLE_WITH_EXCLUSIONS', tc.label);
+    // Non-conditional PurchasePrice remains eligible regardless of conditional policy ratification
+    assert.equal(res.value?.includedComponents.length, 1, tc.label);
+    assert.equal(
+      res.value?.includedComponents[0].componentId,
+      asProcurementCostComponentId('cmp-pp-noncond'),
+      tc.label,
+    );
+    assert.equal(res.value?.excludedComponents.length, 3, tc.label);
+    const summary = res.value;
+    assert.ok(summary !== null, tc.label);
+    for (const cid of conditionalIds) {
+      const excl = summary.excludedComponents.find((e) => e.componentId === cid);
+      assert.ok(excl !== undefined, `${tc.label}: missing excluded component ${cid}`);
+      assert.equal(excl.treatmentStatus, 'UNRESOLVED_POLICY_REQUIRED', `${tc.label}: ${cid}`);
+      assert.ok(summary.unresolvedPolicyComponentIds.includes(cid), `${tc.label}: unresolved list ${cid}`);
+    }
+    assert.equal(res.value?.p392Snapshot?.discountsRebates.length, 0, tc.label);
+    assert.equal(res.value?.p392Snapshot?.freightHandling.length, 0, tc.label);
+    assert.equal(res.value?.p392Snapshot?.taxComponents.length, 0, tc.label);
+    assert.equal(res.value?.p392Snapshot?.purchaseLines.length, 1, tc.label);
+    assert.equal(Object.isFrozen(res.value), true, tc.label);
+  }
+
+  // Valid ratification: isRatifiedByOwner === true AND non-empty trimmed ratificationEvidenceRef
+  const validReq = makeBaseRequest({
+    records: [
+      makeBaseRecord({
+        components: conditionalComponents,
+        policyRef: {
+          ...basePolicyWithRefs,
+          isRatifiedByOwner: true,
+          ratificationEvidenceRef: 'rat-doc-2026-001',
+        },
+      }),
+    ],
+  });
+  const validRes = buildProcurementCostEvidenceBridge(validReq);
+  assert.equal(validRes.valid, true);
+  assert.equal(validRes.value?.outcome, 'ELIGIBLE_FOR_P39_EVIDENCE_ONLY');
+  assert.equal(validRes.value?.includedComponents.length, 4);
+  assert.equal(validRes.value?.excludedComponents.length, 0);
+  assert.equal(validRes.value?.unresolvedPolicyComponentIds.length, 0);
+  assert.equal(validRes.value?.p392Snapshot?.purchaseLines.length, 1);
+  assert.equal(validRes.value?.p392Snapshot?.discountsRebates.length, 1);
+  assert.equal(validRes.value?.p392Snapshot?.freightHandling.length, 1);
+  assert.equal(validRes.value?.p392Snapshot?.taxComponents.length, 1);
+  assert.equal(validRes.value?.rawAggregation?.eligiblePurchasePriceTotalPaisa, asPaisa(100_000n));
+  assert.equal(validRes.value?.rawAggregation?.eligiblePoVerifiedOnInvoiceDiscountTotalPaisa, asPaisa(5_000n));
+  assert.equal(validRes.value?.rawAggregation?.eligibleFreightEvidenceTotalPaisa, asPaisa(12_000n));
+  assert.equal(validRes.value?.rawAggregation?.eligibleNonRecoverableTaxEvidenceTotalPaisa, asPaisa(18_000n));
+  assert.equal(Object.isFrozen(validRes.value), true);
+  assert.equal(Object.isFrozen(validRes.value?.includedComponents), true);
+
+  // Determinism check across repeated runs
+  assert.equal(
+    serializeCostBridgeDeterministically(buildProcurementCostEvidenceBridge(validReq)),
+    serializeCostBridgeDeterministically(validRes),
+  );
+  // Caller input remains unmutated
+  assert.equal(validReq.records[0].policyRef.isRatifiedByOwner, true);
+  assert.equal(validReq.records[0].policyRef.ratificationEvidenceRef, 'rat-doc-2026-001');
+});
+

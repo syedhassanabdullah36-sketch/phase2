@@ -55,6 +55,7 @@ import {
   type CostBridgeFinding,
   type CostBridgeValidationResult,
   type CostBridgeValidationStatus,
+  type CostEvidencePolicyVersionRef,
   type ExcludedCostComponentEvidence,
   type IncludedCostComponentSummary,
   type ProcurementCostBridgeRequest,
@@ -376,6 +377,24 @@ function isDisputedMatchOutcome(outcome: string): boolean {
   );
 }
 
+/**
+ * Enforces P414-F01: conditional cost components require explicit owner
+ * ratification (`isRatifiedByOwner === true`) AND a non-empty, non-whitespace
+ * `ratificationEvidenceRef`. Missing, false, null, or malformed values fail
+ * closed as `UNRESOLVED_POLICY_REQUIRED`.
+ */
+function hasVerifiedPolicyRatification(
+  policyRef: CostEvidencePolicyVersionRef | null | undefined,
+): boolean {
+  return (
+    policyRef !== null &&
+    policyRef !== undefined &&
+    policyRef.isRatifiedByOwner === true &&
+    typeof policyRef.ratificationEvidenceRef === 'string' &&
+    policyRef.ratificationEvidenceRef.trim().length > 0
+  );
+}
+
 // ---------------------------------------------------------------------------
 // 1. Append-Only Reconciliation & Correction Chain Validator
 // ---------------------------------------------------------------------------
@@ -542,7 +561,15 @@ export function validateCostCorrectionChain(
 
     if (corr.supersedesEvidenceId !== null) {
       if (corr.supersedesEvidenceId === corr.originalEvidenceId && corr.correctionKind !== 'SUPERSEDED_EVIDENCE') {
-        // Explicit self-reference only allowed on SUPERSEDED_EVIDENCE pointing to the replaced record
+        findings.push(
+          makeFinding(
+            CostBridgeErrorCode.InvalidCorrectionChain,
+            `${base}.supersedesEvidenceId`,
+            `Self-superseding originalEvidenceId "${corr.originalEvidenceId}" is only permitted for correctionKind "SUPERSEDED_EVIDENCE".`,
+            CostBridgeSeverity.Error,
+          ),
+        );
+        continue;
       }
       if (supersededBy.has(corr.supersedesEvidenceId)) {
         findings.push(
@@ -718,6 +745,9 @@ export function buildProcurementCostEvidenceBridge(
   const seenComponentIds = new Set<string>();
   const recordsById = new Map<string, ProcurementCostEvidenceRecord>();
   const poRevisionSeen = new Map<string, string>();
+  const poSupplierSeen = new Map<string, string>();
+  const invoiceSupplierSeen = new Map<string, string>();
+  const lineIdentitySeen = new Map<string, { supplierId: string; productId: string; baseUnitId: string }>();
   const invoiceGrnSeen = new Map<string, string>();
 
   const includedComponents: IncludedCostComponentSummary[] = [];
@@ -916,7 +946,85 @@ export function buildProcurementCostEvidenceBridge(
 
     // Invoice <-> GRN binding consistency
     const invLineKey = `${rec.trace.supplierInvoiceId}::${rec.trace.supplierInvoiceLineId}`;
+    const poLineKey = `${rec.trace.purchaseOrderId}::${rec.trace.purchaseOrderLineId}`;
     const grnLineKey = `${rec.trace.goodsReceiptId}::${rec.trace.goodsReceiptLineId}`;
+    const prevPoSupplier = poSupplierSeen.get(rec.trace.purchaseOrderId);
+    if (prevPoSupplier && prevPoSupplier !== rec.supplierId) {
+      findings.push(
+        makeFinding(
+          CostBridgeErrorCode.SupplierMismatch,
+          `${base}.supplierId`,
+          `PO "${rec.trace.purchaseOrderId}" binds to conflicting supplierId values ("${prevPoSupplier}" vs "${rec.supplierId}").`,
+          CostBridgeSeverity.Critical,
+        ),
+      );
+      hasContradiction = true;
+      continue;
+    }
+    poSupplierSeen.set(rec.trace.purchaseOrderId, rec.supplierId);
+
+    const prevInvSupplier = invoiceSupplierSeen.get(rec.trace.supplierInvoiceId);
+    if (prevInvSupplier && prevInvSupplier !== rec.supplierId) {
+      findings.push(
+        makeFinding(
+          CostBridgeErrorCode.SupplierMismatch,
+          `${base}.supplierId`,
+          `Invoice "${rec.trace.supplierInvoiceId}" binds to conflicting supplierId values ("${prevInvSupplier}" vs "${rec.supplierId}").`,
+          CostBridgeSeverity.Critical,
+        ),
+      );
+      hasContradiction = true;
+      continue;
+    }
+    invoiceSupplierSeen.set(rec.trace.supplierInvoiceId, rec.supplierId);
+
+    const prevLineId = lineIdentitySeen.get(invLineKey) ?? lineIdentitySeen.get(poLineKey);
+    if (prevLineId) {
+      if (prevLineId.supplierId !== rec.supplierId) {
+        findings.push(
+          makeFinding(
+            CostBridgeErrorCode.SupplierMismatch,
+            `${base}.supplierId`,
+            `Conflicting supplierId ("${prevLineId.supplierId}" vs "${rec.supplierId}") for line binding.`,
+            CostBridgeSeverity.Critical,
+          ),
+        );
+        hasContradiction = true;
+        continue;
+      }
+      if (prevLineId.productId !== rec.productId) {
+        findings.push(
+          makeFinding(
+            CostBridgeErrorCode.ProductMismatch,
+            `${base}.productId`,
+            `Conflicting productId ("${prevLineId.productId}" vs "${rec.productId}") for line binding.`,
+            CostBridgeSeverity.Error,
+          ),
+        );
+        hasContradiction = true;
+        continue;
+      }
+      if (prevLineId.baseUnitId !== rec.quantityBasis.baseUnitId) {
+        findings.push(
+          makeFinding(
+            CostBridgeErrorCode.UnitMismatch,
+            `${base}.quantityBasis.baseUnitId`,
+            `Conflicting baseUnitId ("${prevLineId.baseUnitId}" vs "${rec.quantityBasis.baseUnitId}") for line binding.`,
+            CostBridgeSeverity.Error,
+          ),
+        );
+        hasContradiction = true;
+        continue;
+      }
+    }
+    const lineIdentity = {
+      supplierId: rec.supplierId,
+      productId: rec.productId,
+      baseUnitId: rec.quantityBasis.baseUnitId,
+    };
+    lineIdentitySeen.set(invLineKey, lineIdentity);
+    lineIdentitySeen.set(poLineKey, lineIdentity);
+
     const prevGrnKey = invoiceGrnSeen.get(invLineKey);
     if (prevGrnKey && prevGrnKey !== grnLineKey) {
       findings.push(
@@ -1098,6 +1206,7 @@ export function buildProcurementCostEvidenceBridge(
     const linkedInvoiceIdsForLine = [invoiceRefId];
     const linkedPurchaseLineIdsForLine = [purchaseLineId];
     let hasEligiblePurchaseLine = false;
+    let freeGoodsCountedForRecord = false;
 
     // 4. Component classification, exclusion & P3.9.2 mapping
     for (let c = 0; c < rec.components.length; c += 1) {
@@ -1295,7 +1404,8 @@ export function buildProcurementCostEvidenceBridge(
           comp.discountTiming !== 'ON_INVOICE' ||
           !comp.discountVerifiedByPo ||
           comp.treatmentDecision === 'UNRESOLVED_POLICY_REQUIRED' ||
-          comp.treatmentPolicyRef === null
+          comp.treatmentPolicyRef === null ||
+          !hasVerifiedPolicyRatification(rec.policyRef)
         ) {
           excludedComponents.push(
             Object.freeze({
@@ -1363,7 +1473,10 @@ export function buildProcurementCostEvidenceBridge(
         );
       } else if (comp.componentClass === ProcurementCostComponentClass.FreeGoodsEvidence) {
         // OD-05 permanently unresolved: record in P3.9.2 with UNCONFIGURED_POLICY, NEVER value it
-        freeGoodsQtyNotValued = asScaledQuantity(freeGoodsQtyNotValued + qb.freeGoodsQty);
+        if (!freeGoodsCountedForRecord) {
+          freeGoodsQtyNotValued = asScaledQuantity(freeGoodsQtyNotValued + qb.freeGoodsQty);
+          freeGoodsCountedForRecord = true;
+        }
         unresolvedPolicyComponentIds.push(comp.componentId);
         hasUnresolvedPolicy = true;
         findings.push(
@@ -1415,7 +1528,8 @@ export function buildProcurementCostEvidenceBridge(
         if (
           comp.treatmentDecision === 'UNRESOLVED_POLICY_REQUIRED' ||
           comp.treatmentPolicyRef === null ||
-          !rec.policyRef.landedCostCapitalizationPolicyRef
+          !rec.policyRef.landedCostCapitalizationPolicyRef ||
+          !hasVerifiedPolicyRatification(rec.policyRef)
         ) {
           excludedComponents.push(
             Object.freeze({
@@ -1480,7 +1594,8 @@ export function buildProcurementCostEvidenceBridge(
           comp.taxRecoverabilityStatus === TaxRecoverabilityStatus.Unknown ||
           comp.taxRecoverabilityStatus === TaxRecoverabilityStatus.NotProvided ||
           comp.treatmentDecision === 'UNRESOLVED_POLICY_REQUIRED' ||
-          comp.treatmentPolicyRef === null
+          comp.treatmentPolicyRef === null ||
+          !hasVerifiedPolicyRatification(rec.policyRef)
         ) {
           excludedComponents.push(
             Object.freeze({
@@ -1555,7 +1670,14 @@ export function buildProcurementCostEvidenceBridge(
     if (hasEligiblePurchaseLine && !seenP39InvoiceIds.has(invoiceRefId)) {
       seenP39InvoiceIds.add(invoiceRefId);
       const purchaseTotalForInv = rec.components
-        .filter((c: ProcurementCostComponentEvidence) => c.componentClass === ProcurementCostComponentClass.PurchasePrice && c.extendedAmountPaisa !== null)
+        .filter(
+          (c: ProcurementCostComponentEvidence) =>
+            c.componentClass === ProcurementCostComponentClass.PurchasePrice &&
+            !c.isDisputed &&
+            c.availability === CostEvidenceAvailabilityState.Present &&
+            c.currency === SUPPORTED_COST_CURRENCY &&
+            c.extendedAmountPaisa !== null,
+        )
         .reduce((acc: PaisaAmount, c: ProcurementCostComponentEvidence) => addPaisa(acc, c.extendedAmountPaisa!), asPaisa(0n));
       p39Invoices.push({
         invoiceRefId,
