@@ -329,6 +329,8 @@ export function evaluateCrossRelationshipConstraint(
     const releaseValid =
       releaseApproval !== null &&
       releaseApproval.subjectType === 'party_hold_release' &&
+      releaseApproval.subjectId === input.partyId &&
+      releaseApproval.status === 'approved' &&
       validatePartyApprovalEvidence(
         releaseApproval,
         input.tenantId,
@@ -738,14 +740,27 @@ export function validateCustomerRelationshipTransition(
       if (!ot.historyAvailable) {
         findings.push(makeFinding(RelationshipArchErrorCode.OpenTransactionsPolicyUnresolved, RelationshipArchSeverity.Warning, 'openTransactionEvidence.historyAvailable', 'Open order history unavailable; cannot assume zero open orders (P5-OD-03).'));
       } else {
-        const total = (ot.openOrderCount ?? 0) + (ot.openClaimCount ?? 0);
-        const ratified =
-          ot.policyInput !== null &&
-          ot.policyInput.decisionId === 'P5-OD-03' &&
-          ot.policyInput.isRatifiedByOwner === true &&
-          ot.policyInput.signOffEvidenceRef !== null;
-        if (total > 0 && !ratified) {
-          findings.push(makeFinding(RelationshipArchErrorCode.OpenTransactionsPolicyUnresolved, RelationshipArchSeverity.Error, 'openTransactionEvidence.policyInput', 'Open orders/claims exist while P5-OD-03 remains unresolved.'));
+        const isValidCount = (value: unknown): value is number =>
+          typeof value === 'number' && Number.isFinite(value) && value >= 0;
+        if (!isValidCount(ot.openOrderCount) || !isValidCount(ot.openClaimCount)) {
+          findings.push(
+            makeFinding(
+              RelationshipArchErrorCode.OpenTransactionsPolicyUnresolved,
+              RelationshipArchSeverity.Error,
+              'openTransactionEvidence',
+              'Open transaction counts are missing or invalid while historyAvailable is true; cannot assume zero open orders/claims (P5-OD-03 unresolved).',
+            ),
+          );
+        } else {
+          const total = ot.openOrderCount + ot.openClaimCount;
+          const ratified =
+            ot.policyInput !== null &&
+            ot.policyInput.decisionId === 'P5-OD-03' &&
+            ot.policyInput.isRatifiedByOwner === true &&
+            ot.policyInput.signOffEvidenceRef !== null;
+          if (total > 0 && !ratified) {
+            findings.push(makeFinding(RelationshipArchErrorCode.OpenTransactionsPolicyUnresolved, RelationshipArchSeverity.Error, 'openTransactionEvidence.policyInput', 'Open orders/claims exist while P5-OD-03 remains unresolved.'));
+          }
         }
       }
     }

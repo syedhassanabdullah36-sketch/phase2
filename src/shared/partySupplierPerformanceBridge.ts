@@ -102,6 +102,11 @@ const PROTOTYPE_POLLUTION_KEYS: ReadonlySet<string> = new Set([
   'prototype',
 ]);
 
+// REM-05C (S20-PII-01): case-insensitive normalization matching Session 17
+const NORMALIZED_DISALLOWED_PII_KEYS: ReadonlySet<string> = new Set(
+  Array.from(DISALLOWED_PARTY_PII_FIELDS, (k) => k.toLowerCase()),
+);
+
 const VALID_VERIFICATION_STATES: ReadonlySet<PartyEvidenceVerificationState> = new Set([
   'UNVERIFIED_SUBMITTED',
   'MISSING',
@@ -651,7 +656,7 @@ function scanHostileAndPii(
         ok = false;
         continue;
       }
-      if (DISALLOWED_PARTY_PII_FIELDS.has(k)) {
+      if (NORMALIZED_DISALLOWED_PII_KEYS.has(k.toLowerCase())) {
         findings.push(
           makeFinding(
             SupplierPerformanceBridgeErrorCode.DisallowedPiiField,

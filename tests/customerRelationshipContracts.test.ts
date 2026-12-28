@@ -543,11 +543,32 @@ test('07. PARTY_HOLD blocks Customer activation until valid party_hold_release a
       partyRecord: makeParty({ lifecycleStatus: 'restricted_hold' }),
       partyHoldEvidence: {
         ...hold,
-        releaseApprovalEvidence: makeApproval('party_hold_release'),
+        releaseApprovalEvidence: { ...makeApproval('party_hold_release'), subjectId: PARTY_1 },
       },
     }),
   });
   assert.equal(released.valid, true);
+
+  // WSB-V2-OBS-01: pending, rejected, and wrong-subjectId approvals must be rejected
+  const invalidReleases: PartyApprovalEvidenceRecord[] = [
+    { ...makeApproval('party_hold_release'), subjectId: PARTY_1, status: 'pending' as PartyApprovalEvidenceRecord['status'] },
+    { ...makeApproval('party_hold_release'), subjectId: PARTY_1, status: 'rejected' as PartyApprovalEvidenceRecord['status'] },
+    { ...makeApproval('party_hold_release'), subjectId: PARTY_2, status: 'approved' as PartyApprovalEvidenceRecord['status'] },
+    makeApproval('party_hold_release'), // defaults to relationship ID 'cust-rel-001'
+  ];
+  for (const relApproval of invalidReleases) {
+    const denied = validateCustomerRelationshipProfileTransition({
+      currentProfile: makeProfile(),
+      transitionRequest: makeTransitionReq({
+        partyRecord: makeParty({ lifecycleStatus: 'restricted_hold' }),
+        partyHoldEvidence: {
+          ...hold,
+          releaseApprovalEvidence: relApproval,
+        },
+      }),
+    });
+    assert.equal(denied.valid, false);
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -925,6 +946,70 @@ test('19-20. enforces MW-GAP-10 warehouse grant, P5-OD-03 open orders, and profi
     }),
   });
   assert.equal(openOrdersBlocked.valid, false);
+  assert.ok(
+    openOrdersBlocked.findings.some(
+      (f) =>
+        f.code === CustomerRelationshipErrorCode.LifecycleTransitionRejected &&
+        f.field === 'openTransactionEvidence.policyInput' &&
+        f.message.includes('P5-OD-03'),
+    ),
+  );
+
+  // REM-05B (S20-UP-01): missing/invalid counts fail closed; explicit zero remains valid
+  const invalidOpenTxCases: Array<{
+    openOrderCount: number | null | undefined;
+    openClaimCount: number | null | undefined;
+  }> = [
+    { openOrderCount: null, openClaimCount: 0 },
+    { openOrderCount: 0, openClaimCount: null },
+    { openOrderCount: undefined, openClaimCount: 0 },
+    { openOrderCount: Number.NaN, openClaimCount: 0 },
+    { openOrderCount: 0, openClaimCount: Number.POSITIVE_INFINITY },
+    { openOrderCount: -1, openClaimCount: 0 },
+  ];
+  for (const counts of invalidOpenTxCases) {
+    const res = validateCustomerRelationshipProfileTransition({
+      currentProfile: makeProfile({ relationship: makeCustomerRel({ lifecycleStatus: 'active' }) }),
+      transitionRequest: makeTransitionReq({
+        currentRecord: makeCustomerRel({ lifecycleStatus: 'active' }),
+        targetStatus: 'inactive',
+        providedEvidence: ['deactivation_reason'],
+        approvalEvidence: null,
+        openTransactionEvidence: {
+          historyAvailable: true,
+          openOrderCount: counts.openOrderCount as number | null,
+          openClaimCount: counts.openClaimCount as number | null,
+          policyInput: null,
+        },
+      }),
+    });
+    assert.equal(res.valid, false);
+    assert.ok(
+      res.findings.some(
+        (f) =>
+          f.code === CustomerRelationshipErrorCode.LifecycleTransitionRejected &&
+          f.field === 'openTransactionEvidence' &&
+          f.message.includes('P5-OD-03'),
+      ),
+    );
+  }
+
+  const explicitZeroOk = validateCustomerRelationshipProfileTransition({
+    currentProfile: makeProfile({ relationship: makeCustomerRel({ lifecycleStatus: 'active' }) }),
+    transitionRequest: makeTransitionReq({
+      currentRecord: makeCustomerRel({ lifecycleStatus: 'active' }),
+      targetStatus: 'inactive',
+      providedEvidence: ['deactivation_reason'],
+      approvalEvidence: null,
+      openTransactionEvidence: {
+        historyAvailable: true,
+        openOrderCount: 0,
+        openClaimCount: 0,
+        policyInput: null,
+      },
+    }),
+  });
+  assert.equal(explicitZeroOk.valid, true);
 
   const mismatchedId = validateCustomerRelationshipProfileTransition({
     currentProfile: makeProfile(),

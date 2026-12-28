@@ -756,3 +756,22 @@ test('06. enforces price-visibility redaction, PARTY_HOLD binding, NO_AI, permis
   circ.self = circ;
   assert.equal(buildSupplierPerformanceEvidenceBridge(circ).valid, false);
 });
+
+test('REM-05C (S20-PII-01): rejects mixed-case and uppercase disallowed PII keys independently', () => {
+  const mixedCaseKeys: ReadonlyArray<readonly [string, string]> = [
+    ['CNIC', '12345-1234567-1'],
+    ['PersonalPhone', '+92-300-0000000'],
+    ['HomeAddress', '123 Example St'],
+  ];
+  for (const [key, value] of mixedCaseKeys) {
+    const res = buildSupplierPerformanceEvidenceBridge({ ...makeBaseRequest(), [key]: value });
+    assert.equal(res.valid, false);
+    assert.ok(
+      res.findings.some(
+        (f) => f.code === SupplierPerformanceBridgeErrorCode.DisallowedPiiField && f.severity === 'CRITICAL',
+      ),
+      `Expected DisallowedPiiField (CRITICAL) for key "${key}"`,
+    );
+  }
+});
+

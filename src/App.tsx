@@ -16,6 +16,7 @@ import {
   Receipt,
   RefreshCw,
   ShieldCheck,
+  TrendingUp,
   Truck,
   Warehouse,
   X,
@@ -37,6 +38,7 @@ import { WarehousesView } from './components/warehouses/WarehousesView.tsx';
 import { DistributionView } from './components/distribution/DistributionView.tsx';
 import { IntelligenceView } from './components/intelligence/IntelligenceView.tsx';
 import { CostIntelligenceView } from './components/cost-intelligence/CostIntelligenceView.tsx';
+import { SalesCommandCentreView } from './components/sales-command-centre/SalesCommandCentreView.tsx';
 
 type NavSection =
   | 'overview'
@@ -46,6 +48,7 @@ type NavSection =
   | 'distribution'
   | 'intelligence'
   | 'cost-intelligence'
+  | 'sales-command-centre'
   | 'domains'
   | 'precision'
   | 'contracts'
@@ -63,6 +66,7 @@ const NAV_ITEMS: readonly {
   { id: 'distribution', label: 'Distribution', icon: Truck },
   { id: 'intelligence', label: 'Intelligence', icon: LineChart },
   { id: 'cost-intelligence', label: 'Cost Intelligence', icon: Receipt },
+  { id: 'sales-command-centre', label: 'Sales Centre', icon: TrendingUp },
   { id: 'domains', label: 'Domains', icon: GitBranch },
   { id: 'precision', label: 'Precision Math', icon: Calculator },
   { id: 'contracts', label: 'API & Events', icon: FileCode2 },
@@ -265,6 +269,8 @@ export default function App() {
           {section === 'intelligence' && <IntelligenceView />}
 
           {section === 'cost-intelligence' && <CostIntelligenceView />}
+
+          {section === 'sales-command-centre' && <SalesCommandCentreView />}
 
           {section === 'domains' && (
             <DomainsView

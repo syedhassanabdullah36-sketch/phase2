@@ -524,7 +524,7 @@ test('06. PARTY_HOLD blocks activation on both Supplier and Customer until valid
       partyLifecycleStatus: 'restricted_hold',
       partyHoldEvidence: {
         ...holdOnly,
-        releaseApprovalEvidence: makeApproval('party_hold_release'),
+        releaseApprovalEvidence: { ...makeApproval('party_hold_release'), subjectId: PARTY_1 },
       },
       targetRoleKind: role,
       currentTargetStatus: role === 'supplier' ? SupplierLifecycleStatus.PendingReview : 'pending_review',
@@ -536,6 +536,34 @@ test('06. PARTY_HOLD blocks activation on both Supplier and Customer until valid
     });
     assert.equal(released.allowed, true);
     assert.equal(released.outcome, 'ALLOWED_INDEPENDENT');
+
+    // WSB-V2-OBS-01: pending, rejected, and wrong-subjectId approvals must remain blocked
+    const invalidReleases: PartyApprovalEvidenceRecord[] = [
+      { ...makeApproval('party_hold_release'), subjectId: PARTY_1, status: 'pending' as PartyApprovalEvidenceRecord['status'] },
+      { ...makeApproval('party_hold_release'), subjectId: PARTY_1, status: 'rejected' as PartyApprovalEvidenceRecord['status'] },
+      { ...makeApproval('party_hold_release'), subjectId: PARTY_2, status: 'approved' as PartyApprovalEvidenceRecord['status'] },
+      makeApproval('party_hold_release'), // defaults to relationship ID 'rel-001'
+    ];
+    for (const relApproval of invalidReleases) {
+      const denied = evaluateCrossRelationshipConstraint({
+        tenantId: TENANT_A,
+        partyId: PARTY_1,
+        partyLifecycleStatus: 'restricted_hold',
+        partyHoldEvidence: {
+          ...holdOnly,
+          releaseApprovalEvidence: relApproval,
+        },
+        targetRoleKind: role,
+        currentTargetStatus: role === 'supplier' ? SupplierLifecycleStatus.PendingReview : 'pending_review',
+        nextTargetStatus: role === 'supplier' ? SupplierLifecycleStatus.Active : 'active',
+        siblingRoleKind: null,
+        siblingCurrentStatus: null,
+        evidenceSourceRoleKind: role,
+        referenceTimeIso: '2026-12-24T07:00:00Z',
+      });
+      assert.equal(denied.allowed, false);
+      assert.equal(denied.outcome, 'BLOCKED_PARTY_HOLD');
+    }
   }
 
   // Customer transition validator rejects activation on restricted_hold without release approval
@@ -887,6 +915,62 @@ test('15. enforces formal 10-edge PARTY_LIFECYCLE_TRANSITIONS, MW-GAP-10 allowli
     openOrdersBlocked.findings.some(
       (f) => f.code === RelationshipArchErrorCode.OpenTransactionsPolicyUnresolved,
     ),
+  );
+
+  // REM-05B (S20-UP-01): missing or invalid counts must not coerce to zero when historyAvailable === true
+  const invalidOpenTxCases: Array<{
+    openOrderCount: number | null | undefined;
+    openClaimCount: number | null | undefined;
+  }> = [
+    { openOrderCount: null, openClaimCount: 0 },
+    { openOrderCount: 0, openClaimCount: null },
+    { openOrderCount: undefined, openClaimCount: 0 },
+    { openOrderCount: Number.NaN, openClaimCount: 0 },
+    { openOrderCount: 0, openClaimCount: Number.POSITIVE_INFINITY },
+    { openOrderCount: -1, openClaimCount: 0 },
+  ];
+  for (const counts of invalidOpenTxCases) {
+    const res = validateCustomerRelationshipTransition(
+      makeCustomerTransitionReq({
+        currentRecord: makeCustomerRel({ lifecycleStatus: 'active' }),
+        targetStatus: 'inactive',
+        providedEvidence: ['deactivation_reason'],
+        openTransactionEvidence: {
+          historyAvailable: true,
+          openOrderCount: counts.openOrderCount as number | null,
+          openClaimCount: counts.openClaimCount as number | null,
+          policyInput: null,
+        },
+      }),
+    );
+    assert.equal(res.valid, false);
+    assert.ok(
+      res.findings.some(
+        (f) => f.code === RelationshipArchErrorCode.OpenTransactionsPolicyUnresolved,
+      ),
+    );
+  }
+
+  // Explicit zero counts remain valid zero even while P5-OD-03 is unratified
+  const explicitZeroOk = validateCustomerRelationshipTransition(
+    makeCustomerTransitionReq({
+      currentRecord: makeCustomerRel({ lifecycleStatus: 'active' }),
+      targetStatus: 'inactive',
+      providedEvidence: ['deactivation_reason'],
+      openTransactionEvidence: {
+        historyAvailable: true,
+        openOrderCount: 0,
+        openClaimCount: 0,
+        policyInput: null,
+      },
+    }),
+  );
+  assert.equal(explicitZeroOk.valid, true);
+  assert.equal(
+    explicitZeroOk.findings.some(
+      (f) => f.code === RelationshipArchErrorCode.OpenTransactionsPolicyUnresolved,
+    ),
+    false,
   );
 
   // Hostile input: __proto__, unknown field, PII field

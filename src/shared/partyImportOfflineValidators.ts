@@ -68,6 +68,11 @@ const FORBIDDEN_PROTO_KEYS: ReadonlySet<string> = new Set([
   'prototype',
 ]);
 
+// REM-05C (S20-PII-01): case-insensitive normalization matching Session 17
+const NORMALIZED_DISALLOWED_PII_KEYS: ReadonlySet<string> = new Set(
+  Array.from(DISALLOWED_PARTY_PII_FIELDS, (k) => k.toLowerCase()),
+);
+
 const VALID_EXTERNAL_ID_TYPES: ReadonlySet<PartyExternalIdentifierType> = new Set([
   'erp_vendor_code',
   'erp_customer_code',
@@ -280,7 +285,7 @@ function scanHostileInput(
           );
           continue;
         }
-        if (checkPii && DISALLOWED_PARTY_PII_FIELDS.has(key)) {
+        if (checkPii && NORMALIZED_DISALLOWED_PII_KEYS.has(key.toLowerCase())) {
           findings.push(
             makeFinding(
               PartyImportOfflineErrorCode.DisallowedPiiField,

@@ -855,8 +855,26 @@ export function validateRepresentativeDesignation(
   }
   if (input.approvalEvidence !== null) {
     const tid = typeof input.tenantId === 'string' ? (input.tenantId as TenantId) : undefined;
-    if (!tid || !validatePartyApprovalEvidence(input.approvalEvidence, tid, options?.referenceTimeIso).valid) {
-      findings.push(makeFinding(PartyContactErrorCode.InvalidApprovalEvidence, PartyContactSeverity.Error, 'designation.approvalEvidence', 'Invalid approvalEvidence.'));
+    // WSB-V2-OBS-02: Bind optional designation approval to the parent partyId (matching existing P5.9
+    // makeApproval & WSB-F01 convention) without widening PartyApprovalSubjectType.
+    const evRes = tid
+      ? validatePartyApprovalEvidence(input.approvalEvidence, tid, options?.referenceTimeIso)
+      : null;
+    if (
+      !evRes ||
+      !evRes.valid ||
+      evRes.value === null ||
+      evRes.value.status !== 'approved' ||
+      evRes.value.subjectId !== input.partyId
+    ) {
+      findings.push(
+        makeFinding(
+          PartyContactErrorCode.InvalidApprovalEvidence,
+          PartyContactSeverity.Error,
+          'designation.approvalEvidence',
+          'Invalid approvalEvidence: must be valid, approved, and bound to designation partyId.',
+        ),
+      );
     }
   }
   if (

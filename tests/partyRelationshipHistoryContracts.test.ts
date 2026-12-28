@@ -974,3 +974,33 @@ test('07. rejects hostile inputs, prototype pollution, accessors, circular refs,
   assert.ok(competing.findings.some((f) => f.code === RelationshipHistoryErrorCode.CompetingAuthorityClaimForbidden));
   assert.equal(makeCustomerRel().customerRelationshipId, CUST_REL_ID);
 });
+
+test('REM-05C (S20-PII-01): rejects mixed-case and uppercase disallowed PII keys independently', () => {
+  const mixedCaseKeys: ReadonlyArray<readonly [string, string]> = [
+    ['CNIC', '12345-1234567-1'],
+    ['PersonalPhone', '+92-300-0000000'],
+    ['HomeAddress', '123 Example St'],
+  ];
+  for (const [key, value] of mixedCaseKeys) {
+    const topLevel: Record<string, unknown> = { ...makeInteraction(), [key]: value };
+    const topRes = validateRelationshipInteraction(topLevel);
+    assert.equal(topRes.valid, false);
+    assert.ok(
+      topRes.findings.some(
+        (f) => f.code === RelationshipHistoryErrorCode.DisallowedPiiField && f.severity === 'CRITICAL',
+      ),
+      `Expected DisallowedPiiField (CRITICAL) for top-level key "${key}"`,
+    );
+
+    const nested: Record<string, unknown> = { ...makeInteraction(), metadata: { [key]: value } };
+    const nestedRes = validateRelationshipInteraction(nested);
+    assert.equal(nestedRes.valid, false);
+    assert.ok(
+      nestedRes.findings.some(
+        (f) => f.code === RelationshipHistoryErrorCode.DisallowedPiiField && f.severity === 'CRITICAL',
+      ),
+      `Expected DisallowedPiiField (CRITICAL) for nested key "${key}"`,
+    );
+  }
+});
+

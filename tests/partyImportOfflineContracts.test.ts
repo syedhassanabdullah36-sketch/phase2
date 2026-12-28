@@ -636,3 +636,38 @@ test('06. denies header_unverified, AI actors, missing perms, deferred Address M
   assert.ok(allCodes.includes(PartyImportOfflineErrorCode.AccessorPropertyForbidden));
   assert.ok(allCodes.includes(PartyImportOfflineErrorCode.CircularReference));
 });
+
+test('19. rejects mixed-case and uppercase disallowed PII keys independently (REM-05C / S20-PII-01)', () => {
+  const mixedCaseKeys: ReadonlyArray<readonly [string, string]> = [
+    ['CNIC', '35202-0000000-0'],
+    ['PersonalPhone', '+92-300-0000000'],
+    ['HomeAddress', '123 Example St'],
+  ];
+  for (let i = 0; i < mixedCaseKeys.length; i += 1) {
+    const [key, value] = mixedCaseKeys[i];
+    const row = makeRow({
+      rowId: asPartyImportRowId(`r-pii-case-${i}`),
+      rowIndex: i,
+      idempotencyKey: `k-pii-case-${i}`,
+      payload: { [key]: value },
+    });
+    const res = evaluatePartyImportBatch({
+      batch: makeBatch([row]),
+      priorBatchKeys: [],
+      existingExternalRefKeys: [],
+      existingRowIdempotencyKeys: [],
+      actor: makeActor(),
+      tenantContext: makeTenant(),
+    });
+    assert.equal(res.valid, true);
+    assert.equal(res.value?.invalidQuarantinedCount, 1);
+    const findings = res.value?.rowAssessments[0]?.findings ?? [];
+    assert.ok(
+      findings.some(
+        (f) => f.code === PartyImportOfflineErrorCode.DisallowedPiiField && f.severity === 'CRITICAL',
+      ),
+      `Expected DisallowedPiiField (CRITICAL) for key "${key}"`,
+    );
+  }
+});
+

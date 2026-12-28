@@ -409,13 +409,41 @@ test('8-9. Party hold blocks activation unless authorized party_hold_release evi
         isHoldActive: true,
         holdReason: 'Compliance review pending.',
         holdApprovalEvidence: makeApproval('party_hold'),
-        releaseApprovalEvidence: makeApproval('party_hold_release'),
+        releaseApprovalEvidence: { ...makeApproval('party_hold_release'), subjectId: PARTY_1 },
         commercialRestrictionPolicy: null,
         affectsUnrelatedRelationships: false,
       },
     }),
   );
   assert.equal(released.valid, true);
+
+  // WSB-V2-OBS-01: pending, rejected, and wrong-subjectId release approvals must fail closed
+  const invalidReleases: PartyApprovalEvidenceRecord[] = [
+    { ...makeApproval('party_hold_release'), subjectId: PARTY_1, status: 'pending' as PartyApprovalEvidenceRecord['status'] },
+    { ...makeApproval('party_hold_release'), subjectId: PARTY_1, status: 'rejected' as PartyApprovalEvidenceRecord['status'] },
+    { ...makeApproval('party_hold_release'), subjectId: PARTY_2, status: 'approved' as PartyApprovalEvidenceRecord['status'] },
+    makeApproval('party_hold_release'), // defaults to relationship ID 'sup-rel-001'
+  ];
+  for (const relApproval of invalidReleases) {
+    const res = validateSupplierRelationshipTransition(
+      makeTransitionRequest({
+        partyRecord: heldParty,
+        partyHoldEvidence: {
+          partyId: PARTY_1,
+          tenantId: TENANT_A,
+          partyLifecycleStatus: 'restricted_hold',
+          isHoldActive: true,
+          holdReason: 'Compliance review pending.',
+          holdApprovalEvidence: makeApproval('party_hold'),
+          releaseApprovalEvidence: relApproval,
+          commercialRestrictionPolicy: null,
+          affectsUnrelatedRelationships: false,
+        },
+      }),
+    );
+    assert.equal(res.valid, false);
+    assert.ok(res.findings.some((f) => f.code === SupplierRelationshipErrorCode.PartyHoldRestricted));
+  }
 });
 
 test('11-12. Missing/unverified commercial evidence, invalid classification & auto-ranking proof rejected', () => {
@@ -566,6 +594,72 @@ test('19-20. Open-transaction P5-OD-03 gate and standalone history entry validat
   );
   assert.equal(openTxBlocked.valid, false);
   assert.ok(openTxBlocked.findings.some((f) => f.code === SupplierRelationshipErrorCode.OpenTransactionsPolicyUnresolved));
+
+  // REM-05B (S20-UP-01): missing or invalid counts must not coerce to zero when historyAvailable === true
+  const invalidOpenTxCases: Array<{
+    openPoCount: number | null | undefined;
+    openGrnCount: number | null | undefined;
+    openClaimCount: number | null | undefined;
+  }> = [
+    { openPoCount: null, openGrnCount: 0, openClaimCount: 0 },
+    { openPoCount: 0, openGrnCount: null, openClaimCount: 0 },
+    { openPoCount: 0, openGrnCount: 0, openClaimCount: null },
+    { openPoCount: undefined, openGrnCount: 0, openClaimCount: 0 },
+    { openPoCount: Number.NaN, openGrnCount: 0, openClaimCount: 0 },
+    { openPoCount: 0, openGrnCount: Number.POSITIVE_INFINITY, openClaimCount: 0 },
+    { openPoCount: 0, openGrnCount: 0, openClaimCount: -1 },
+  ];
+  for (const counts of invalidOpenTxCases) {
+    const res = validateSupplierRelationshipTransition(
+      makeTransitionRequest({
+        currentRecord: makeSupplierRel({ lifecycleStatus: SupplierLifecycleStatus.Active }),
+        targetStatus: SupplierLifecycleStatus.Inactive,
+        reasonCode: 'DEACTIVATE_REQUESTED',
+        reasonDetail: 'Requested deactivation.',
+        providedEvidence: ['deactivation_reason'],
+        approvalEvidence: null,
+        openTransactionEvidence: {
+          historyAvailable: true,
+          openPoCount: counts.openPoCount as number | null,
+          openGrnCount: counts.openGrnCount as number | null,
+          openClaimCount: counts.openClaimCount as number | null,
+          policyInput: null,
+        },
+      }),
+    );
+    assert.equal(res.valid, false);
+    assert.ok(
+      res.findings.some(
+        (f) => f.code === SupplierRelationshipErrorCode.OpenTransactionsPolicyUnresolved,
+      ),
+    );
+  }
+
+  // Explicit zero counts remain valid zero even while P5-OD-03 is unratified
+  const explicitZeroOk = validateSupplierRelationshipTransition(
+    makeTransitionRequest({
+      currentRecord: makeSupplierRel({ lifecycleStatus: SupplierLifecycleStatus.Active }),
+      targetStatus: SupplierLifecycleStatus.Inactive,
+      reasonCode: 'DEACTIVATE_REQUESTED',
+      reasonDetail: 'Requested deactivation.',
+      providedEvidence: ['deactivation_reason'],
+      approvalEvidence: null,
+      openTransactionEvidence: {
+        historyAvailable: true,
+        openPoCount: 0,
+        openGrnCount: 0,
+        openClaimCount: 0,
+        policyInput: null,
+      },
+    }),
+  );
+  assert.equal(explicitZeroOk.valid, true);
+  assert.equal(
+    explicitZeroOk.findings.some(
+      (f) => f.code === SupplierRelationshipErrorCode.OpenTransactionsPolicyUnresolved,
+    ),
+    false,
+  );
 
   const okTransition = validateSupplierRelationshipTransition(makeTransitionRequest());
   assert.equal(okTransition.valid, true);

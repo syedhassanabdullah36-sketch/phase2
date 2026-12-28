@@ -72,6 +72,7 @@ import {
 import type { WarehouseLifecycleStatus } from '../src/shared/warehouse.ts';
 import { DOMAIN_MODULES } from './modules/index.ts';
 import { createHealthRouter } from './routes/health.ts';
+import { createSalesCommandCentreRouter } from './sales/salesCommandCentreRouter.ts';
 
 export interface CreateApiAppOptions {
   readonly catalogueService?: ProductCatalogueService;
@@ -303,6 +304,14 @@ export function createApiApp(env: ServerEnvConfig, options: CreateApiAppOptions 
       resolveWarehouseAccess: options.resolveWarehouseAccess,
       auditSink: options.costIntelligenceAuditSink,
       clock: options.costIntelligenceClock,
+    }),
+  );
+
+  // P6.17 Read-Only Distributor Sales Command Centre API (fails closed: 401 unauth, 403 without ORDER_READ, 501 unbacked live reads, 405 mutating methods)
+  app.use(
+    '/api/sales-command-centre',
+    createSalesCommandCentreRouter({
+      resolvePrincipal: options.resolvePrincipal,
     }),
   );
 

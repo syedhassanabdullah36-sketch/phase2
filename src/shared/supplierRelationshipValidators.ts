@@ -977,12 +977,14 @@ export function validateSupplierRelationshipTransition(
     const releaseValid =
       partyHoldEvidence?.releaseApprovalEvidence !== null &&
       partyHoldEvidence?.releaseApprovalEvidence !== undefined &&
+      partyHoldEvidence.releaseApprovalEvidence.subjectType === 'party_hold_release' &&
+      partyHoldEvidence.releaseApprovalEvidence.subjectId === currentRecord.partyId &&
+      partyHoldEvidence.releaseApprovalEvidence.status === 'approved' &&
       validatePartyApprovalEvidence(
         partyHoldEvidence.releaseApprovalEvidence,
         currentRecord.tenantId,
         request.referenceTimeIso,
-      ).valid &&
-      partyHoldEvidence.releaseApprovalEvidence.subjectType === 'party_hold_release';
+      ).valid;
     if (!releaseValid) {
       findings.push(
         makeFinding(
@@ -1012,22 +1014,38 @@ export function validateSupplierRelationshipTransition(
           ),
         );
       } else {
-        const openTotal =
-          (ot.openPoCount ?? 0) + (ot.openGrnCount ?? 0) + (ot.openClaimCount ?? 0);
-        const policyRatified =
-          ot.policyInput !== null &&
-          ot.policyInput.decisionId === 'P5-OD-03' &&
-          ot.policyInput.isRatifiedByOwner === true &&
-          ot.policyInput.signOffEvidenceRef !== null;
-        if (openTotal > 0 && !policyRatified) {
+        const isValidCount = (value: unknown): value is number =>
+          typeof value === 'number' && Number.isFinite(value) && value >= 0;
+        if (
+          !isValidCount(ot.openPoCount) ||
+          !isValidCount(ot.openGrnCount) ||
+          !isValidCount(ot.openClaimCount)
+        ) {
           findings.push(
             makeFinding(
               SupplierRelationshipErrorCode.OpenTransactionsPolicyUnresolved,
               SupplierRelationshipSeverity.Error,
-              'openTransactionEvidence.policyInput',
-              'Open POs/GRNs/claims exist while owner policy P5-OD-03 remains unresolved.',
+              'openTransactionEvidence',
+              'Open transaction counts are missing or invalid while historyAvailable is true; cannot assume zero open POs/GRNs/claims (P5-OD-03 unresolved).',
             ),
           );
+        } else {
+          const openTotal = ot.openPoCount + ot.openGrnCount + ot.openClaimCount;
+          const policyRatified =
+            ot.policyInput !== null &&
+            ot.policyInput.decisionId === 'P5-OD-03' &&
+            ot.policyInput.isRatifiedByOwner === true &&
+            ot.policyInput.signOffEvidenceRef !== null;
+          if (openTotal > 0 && !policyRatified) {
+            findings.push(
+              makeFinding(
+                SupplierRelationshipErrorCode.OpenTransactionsPolicyUnresolved,
+                SupplierRelationshipSeverity.Error,
+                'openTransactionEvidence.policyInput',
+                'Open POs/GRNs/claims exist while owner policy P5-OD-03 remains unresolved.',
+              ),
+            );
+          }
         }
       }
     }

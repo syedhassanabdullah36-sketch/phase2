@@ -912,3 +912,91 @@ test('25. WSB-F01: rejects pending, rejected, and wrong-subjectId party_hold_rel
   assert.ok(assocWrongSubject.findings.some((f) => f.code === PartyContactErrorCode.PartyHoldRestricted));
 });
 
+// ---------------------------------------------------------------------------
+// 26. WSB-V2-OBS-02 remediation: designation.approvalEvidence status & subjectId binding
+// ---------------------------------------------------------------------------
+test('26. WSB-V2-OBS-02: designation.approvalEvidence allows null or approved party-bound evidence, rejects pending/rejected/wrong-subjectId', () => {
+  const supAssoc = makeAssociation({
+    associationId: ASSOC_SUP,
+    scope: {
+      scopeKind: 'supplier',
+      supplierRelationshipId: SUP_REL_1,
+      customerRelationshipId: null,
+    },
+    roleScope: 'supplier_procurement',
+  });
+  const opts = {
+    associationRecord: supAssoc,
+    expectedTenantId: TENANT_A,
+    referenceTimeIso: '2026-12-24T07:00:00Z',
+  };
+
+  // Null approvalEvidence remains valid
+  const withNull = validateRepresentativeDesignation(
+    makeDesignation({ approvalEvidence: null }),
+    opts,
+  );
+  assert.equal(withNull.valid, true);
+
+  // Approved approvalEvidence bound to designation partyId is valid
+  const withApproved = validateRepresentativeDesignation(
+    makeDesignation({
+      approvalEvidence: {
+        ...makeApproval('party_verification'),
+        subjectId: PARTY_1,
+        status: 'approved' as PartyApprovalEvidenceRecord['status'],
+      },
+    }),
+    opts,
+  );
+  assert.equal(withApproved.valid, true);
+
+  // Pending, rejected, and wrong-subjectId evidence must fail closed with InvalidApprovalEvidence
+  const invalidApprovals = [
+    {
+      label: 'pending',
+      ev: {
+        ...makeApproval('party_verification'),
+        subjectId: PARTY_1,
+        status: 'pending' as PartyApprovalEvidenceRecord['status'],
+      },
+    },
+    {
+      label: 'rejected',
+      ev: {
+        ...makeApproval('party_verification'),
+        subjectId: PARTY_1,
+        status: 'rejected' as PartyApprovalEvidenceRecord['status'],
+      },
+    },
+    {
+      label: 'wrong partyId',
+      ev: {
+        ...makeApproval('party_verification'),
+        subjectId: PARTY_2,
+        status: 'approved' as PartyApprovalEvidenceRecord['status'],
+      },
+    },
+    {
+      label: 'designationId instead of partyId',
+      ev: {
+        ...makeApproval('party_verification'),
+        subjectId: 'desig-001',
+        status: 'approved' as PartyApprovalEvidenceRecord['status'],
+      },
+    },
+  ];
+  for (const tc of invalidApprovals) {
+    const res = validateRepresentativeDesignation(
+      makeDesignation({ approvalEvidence: tc.ev }),
+      opts,
+    );
+    assert.equal(res.valid, false, `Expected invalid for ${tc.label}`);
+    assert.ok(
+      res.findings.some((f) => f.code === PartyContactErrorCode.InvalidApprovalEvidence),
+      `Expected InvalidApprovalEvidence for ${tc.label}`,
+    );
+  }
+});
+
+
