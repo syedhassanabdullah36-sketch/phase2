@@ -1,0 +1,456 @@
+{
+  "governanceVersion": "f1.08.v1",
+  "description": "Machine-enforceable API contract and schema governance policy and verified schema registry for DISTROVA. Anchored to F1.04 (23 modules), F1.06 (41 interactions), and F1.07 (3 surfaces, 22 interfaces). Zero fabricated OpenAPI/JSON Schema/event claims.",
+  "profiles": [
+    {
+      "id": "INTERNAL_APPLICATION_INTERFACE",
+      "description": "In-process TypeScript contracts, command/query DTOs, and domain records exchanged within the modular monolith.",
+      "schemaFormat": "TYPESCRIPT_STATIC_CONTRACT",
+      "unknownFieldPolicy": "REJECT_AT_BOUNDARY_AND_STRIP_NO_SILENT_PASS",
+      "nullabilityPolicy": "Distinguish omitted optional (?) from explicit null; missing records return null or explicit unavailable state, never 0.",
+      "errorFormat": "Domain-specific ErrorCode enum (e.g., CatalogueErrorCode, TaxonomyErrorCode, InventoryErrorCode, BatchErrorCode) or typed result/null.",
+      "evolutionPolicy": "ADDITIVE_ONLY_WITHOUT_BREAKING_CHANGE_APPROVAL"
+    },
+    {
+      "id": "EXTERNAL_REST_API",
+      "description": "Versioned HTTP JSON request/response payloads mounted under /api/*.",
+      "schemaFormat": "TYPESCRIPT_STATIC_CONTRACT",
+      "unknownFieldPolicy": "REJECT_UNKNOWN_COMMAND_FIELDS_IGNORE_UNKNOWN_RESPONSE_FIELDS_ON_CLIENT",
+      "nullabilityPolicy": "Explicit null for intentionally absent values; optional properties (?) reserved for truly conditional metadata (e.g., ApiMeta.tenantId, ApiErrorBody.details).",
+      "errorFormat": "ApiError envelope { ok: false, error: { code: ApiErrorCode, message, details? }, meta: ApiMeta } with sanitized messages.",
+      "evolutionPolicy": "VERSIONED_ADDITIVE_ONLY_BREAKING_REQUIRES_MAJOR_VERSION_OR_NEW_ENDPOINT"
+    },
+    {
+      "id": "ASYNCHRONOUS_EVENT_CONTRACT",
+      "description": "Typed domain event envelopes and offline sync payloads exchanged through DomainEventEnvelope/SyncEnvelope.",
+      "schemaFormat": "TYPESCRIPT_STATIC_CONTRACT",
+      "unknownFieldPolicy": "TOLERANT_READER_ON_CONSUMER_STRICT_ON_PRODUCER",
+      "nullabilityPolicy": "Envelope metadata (eventId, eventType, schemaVersion, sourceDomain, tenantId, actorId, occurredAt, correlationId, idempotencyKey) strictly required and non-null.",
+      "errorFormat": "In-memory dedupe returns PublishResult { deduplicated: true, dispatchedCount: 0 }; durable dead-letter/retry pending OD-IR-03/T0.",
+      "evolutionPolicy": "SCHEMA_VERSION_INTEGER_REQUIRED_ADDITIVE_ONLY_WITHIN_VERSION"
+    }
+  ],
+  "schemaRules": [
+    {
+      "id": "CG-01",
+      "title": "Explicit Request & Response Schemas",
+      "requirement": "Every externally exposed route and cross-module command/query contract must reference typed request/response structures rather than untyped JSON objects or Record<string, any>.",
+      "enforcement": "AUTOMATED_PARTIAL"
+    },
+    {
+      "id": "CG-02",
+      "title": "Field Naming, Types, Constraints & Optionality",
+      "requirement": "JSON fields use camelCase. Monetary values use integer paisa (bigint in domain logic; explicit wire representation required when serialized to JSON). Quantities preserve fixed QUANTITY_SCALE. Branded ID types prevent cross-entity mix-ups.",
+      "enforcement": "DOCUMENTED_WITH_SPOT_CHECKS"
+    },
+    {
+      "id": "CG-03",
+      "title": "Required vs. Nullable Semantics",
+      "requirement": "Optional (?) means field may be omitted; nullable (| null) means key is present with intentional absence. Required invariants (tenantId, requestId, schemaVersion, idempotencyKey) must never silently default to empty string or zero.",
+      "enforcement": "DOCUMENTED_WITH_SPOT_CHECKS"
+    },
+    {
+      "id": "CG-04",
+      "title": "Boundary Validation & Safe Serialization",
+      "requirement": "Untrusted payloads are validated at HTTP/module boundaries before domain mutations. BigInt values and ExactRational fractions (SerializedRational) must serialize deterministically without floating-point rounding or JSON.stringify throws.",
+      "enforcement": "AUTOMATED_PARTIAL"
+    },
+    {
+      "id": "CG-05",
+      "title": "Standard Error Response Structures",
+      "requirement": "All HTTP error responses use the shared ApiError envelope with canonical ApiErrorCode, sanitized message, and ApiMeta.requestId. No stack traces, SQL errors, or secrets may appear in error payloads.",
+      "enforcement": "AUTOMATED"
+    },
+    {
+      "id": "CG-06",
+      "title": "Contract Ownership & Consumer Traceability",
+      "requirement": "Every registered schema maps to exactly one F1.04 owning module (path-verified), enumerates known consumer module IDs, and links to F1.06 interaction IDs. Duplicate definitions on the same (surface, sourceFile, schemaName) are rejected.",
+      "enforcement": "AUTOMATED"
+    },
+    {
+      "id": "CG-07",
+      "title": "Schema Documentation & Discoverability",
+      "requirement": "Active shared contracts live in src/shared/ (legacy barrel src/shared/index.ts remains frozen at 29 exports per AB-08) and are indexed in docs/api-contract-governance.json. No unsupported OpenAPI/JSON Schema/Protobuf claims without on-disk artifacts.",
+      "enforcement": "AUTOMATED"
+    },
+    {
+      "id": "CG-08",
+      "title": "Unknown Field Handling",
+      "requirement": "Mutating command validators must reject unexpected privilege/system fields; REST/event consumers should ignore additive unknown response/event fields under tolerant-reader compatibility.",
+      "enforcement": "DOCUMENTED"
+    },
+    {
+      "id": "CG-09",
+      "title": "Deprecation Lifecycle",
+      "requirement": "Deprecated fields remain readable and unchanged until all verified consumers migrate and an explicit BREAKING_CONTRACT change record is approved by a human owner.",
+      "enforcement": "DOCUMENTED"
+    },
+    {
+      "id": "CG-10",
+      "title": "Enum Expansion & Breaking Change Governance",
+      "requirement": "Adding new enum members is CONDITIONALLY_BREAKING for exhaustive switches/clients and must be explicitly reviewed. Removing/renaming fields, tightening constraints, or changing types/nullability is BREAKING.",
+      "enforcement": "AUTOMATED_POLICY_CHECK"
+    }
+  ],
+  "evolutionRules": {
+    "NON_BREAKING": [
+      "Adding an optional field to a response or event payload.",
+      "Adding a new independent endpoint or event type without altering existing ones.",
+      "Adding clarifying JSDoc/documentation without changing runtime validation or shape."
+    ],
+    "CONDITIONALLY_BREAKING": [
+      "Expanding an existing enum (breaks exhaustive client switch statements or strict allowlists).",
+      "Changing an error message string while preserving ApiErrorCode.",
+      "Adding an optional field to a request schema whose absence preserves prior behavior."
+    ],
+    "BREAKING": [
+      "Removing or renaming any field, endpoint, event type, or enum member.",
+      "Changing a field type, unit/scale (e.g., paisa vs. decimal currency), or nullability/optionality (optional -> required or non-null -> nullable).",
+      "Tightening validation constraints so previously valid payloads are rejected.",
+      "Rejecting previously ignored unknown fields on an existing non-strict consumer surface."
+    ],
+    "unknownFields": "Command boundaries reject unauthorized/unknown mutating fields; REST clients and event consumers apply tolerant-reader ignores for additive fields.",
+    "deprecatedFields": "Mark deprecated in JSDoc with replacement target; keep emitted until all F1.04 consumers migrate and BREAKING_CONTRACT approval is recorded (F1.05).",
+    "enumExpansion": "Enum expansion is classified CONDITIONALLY_BREAKING; consumers must handle unrecognized enum values gracefully without crashing or coercing to zero."
+  },
+  "contractRegistry": [
+    {
+      "id": "SC-01",
+      "schemaName": "ApiEnvelope",
+      "surface": "EXTERNAL_REST_API",
+      "implementationStatus": "IMPLEMENTED",
+      "schemaFormat": "TYPESCRIPT_STATIC_CONTRACT",
+      "runtimeValidator": "MANUAL_BOUNDARY_VALIDATION",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "consumerModuleIds": ["mod.client.services", "mod.server.middleware"],
+      "interactionIds": ["IX-10", "IX-11"],
+      "sourceFile": "src/shared/api.ts",
+      "exportedSymbols": ["ApiErrorCode", "ApiMeta", "ApiSuccess", "ApiError", "ApiResponse"],
+      "evolutionPolicy": "VERSIONED_ADDITIVE_ONLY_BREAKING_REQUIRES_MAJOR_VERSION_OR_NEW_ENDPOINT",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "SC-02",
+      "schemaName": "ApiPagination",
+      "surface": "EXTERNAL_REST_API",
+      "implementationStatus": "IMPLEMENTED",
+      "schemaFormat": "TYPESCRIPT_STATIC_CONTRACT",
+      "runtimeValidator": "MANUAL_BOUNDARY_VALIDATION",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "consumerModuleIds": ["mod.client.services", "mod.core-distribution.catalogue", "mod.core-distribution.inventory"],
+      "interactionIds": ["IX-10", "IX-20", "IX-21"],
+      "sourceFile": "src/shared/api.ts",
+      "exportedSymbols": ["PaginationParams", "PaginatedResult"],
+      "evolutionPolicy": "VERSIONED_ADDITIVE_ONLY_BREAKING_REQUIRES_MAJOR_VERSION_OR_NEW_ENDPOINT",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "SC-03",
+      "schemaName": "HealthCheckResponse",
+      "surface": "EXTERNAL_REST_API",
+      "implementationStatus": "IMPLEMENTED",
+      "schemaFormat": "TYPESCRIPT_STATIC_CONTRACT",
+      "runtimeValidator": "MANUAL_BOUNDARY_VALIDATION",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "consumerModuleIds": ["mod.server.health"],
+      "interactionIds": ["IX-06"],
+      "sourceFile": "src/shared/api.ts",
+      "exportedSymbols": ["HealthCheckResponse"],
+      "evolutionPolicy": "VERSIONED_ADDITIVE_ONLY_BREAKING_REQUIRES_MAJOR_VERSION_OR_NEW_ENDPOINT",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "SC-04",
+      "schemaName": "FoundationOverviewResponse",
+      "surface": "EXTERNAL_REST_API",
+      "implementationStatus": "IMPLEMENTED",
+      "schemaFormat": "TYPESCRIPT_STATIC_CONTRACT",
+      "runtimeValidator": "MANUAL_BOUNDARY_VALIDATION",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "consumerModuleIds": ["mod.server.health"],
+      "interactionIds": ["IX-06"],
+      "sourceFile": "src/shared/api.ts",
+      "exportedSymbols": ["FoundationOverviewResponse"],
+      "evolutionPolicy": "VERSIONED_ADDITIVE_ONLY_BREAKING_REQUIRES_MAJOR_VERSION_OR_NEW_ENDPOINT",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "SC-05",
+      "schemaName": "SecurityPrincipalAndTenantContext",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "schemaFormat": "TYPESCRIPT_STATIC_CONTRACT",
+      "runtimeValidator": "MANUAL_BOUNDARY_VALIDATION",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "consumerModuleIds": ["mod.server.middleware", "mod.core-distribution.catalogue", "mod.core-distribution.inventory"],
+      "interactionIds": ["IX-11", "IX-12"],
+      "sourceFile": "src/shared/security.ts",
+      "exportedSymbols": ["TenantContext", "AuthPrincipal"],
+      "evolutionPolicy": "ADDITIVE_ONLY_WITHOUT_BREAKING_CHANGE_APPROVAL",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "SC-06",
+      "schemaName": "DomainManifest",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "schemaFormat": "TYPESCRIPT_STATIC_CONTRACT",
+      "runtimeValidator": "MANUAL_BOUNDARY_VALIDATION",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "consumerModuleIds": ["mod.server.modules-root", "mod.server.entry"],
+      "interactionIds": ["IX-07"],
+      "sourceFile": "src/shared/domains.ts",
+      "exportedSymbols": ["DomainManifest"],
+      "evolutionPolicy": "ADDITIVE_ONLY_WITHOUT_BREAKING_CHANGE_APPROVAL",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "SC-07",
+      "schemaName": "RequestContext",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "schemaFormat": "TYPESCRIPT_STATIC_CONTRACT",
+      "runtimeValidator": "MANUAL_BOUNDARY_VALIDATION",
+      "ownerModuleId": "mod.server.middleware",
+      "consumerModuleIds": ["mod.server.entry", "mod.core-distribution.catalogue", "mod.core-distribution.inventory"],
+      "interactionIds": ["IX-01", "IX-02", "IX-11"],
+      "sourceFile": "server/middleware/requestContext.ts",
+      "exportedSymbols": ["RequestContext"],
+      "evolutionPolicy": "ADDITIVE_ONLY_WITHOUT_BREAKING_CHANGE_APPROVAL",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "SC-08",
+      "schemaName": "ProductCatalogueSchemas",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "schemaFormat": "TYPESCRIPT_STATIC_CONTRACT",
+      "runtimeValidator": "MANUAL_BOUNDARY_VALIDATION",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "consumerModuleIds": ["mod.core-distribution.catalogue", "mod.client.services"],
+      "interactionIds": ["IX-01", "IX-20"],
+      "sourceFile": "src/shared/catalogue.ts",
+      "exportedSymbols": ["ProductRecord", "ProductCreateInput", "ProductUpdateInput", "CatalogueErrorCode"],
+      "evolutionPolicy": "ADDITIVE_ONLY_WITHOUT_BREAKING_CHANGE_APPROVAL",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "SC-09",
+      "schemaName": "CatalogueTaxonomySchemas",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "schemaFormat": "TYPESCRIPT_STATIC_CONTRACT",
+      "runtimeValidator": "MANUAL_BOUNDARY_VALIDATION",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "consumerModuleIds": ["mod.core-distribution.catalogue", "mod.client.services"],
+      "interactionIds": ["IX-01", "IX-20"],
+      "sourceFile": "src/shared/catalogueTaxonomy.ts",
+      "exportedSymbols": ["CategoryRecord", "UnitRecord", "TaxonomyErrorCode", "ExactRational", "SerializedRational"],
+      "evolutionPolicy": "ADDITIVE_ONLY_WITHOUT_BREAKING_CHANGE_APPROVAL",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "SC-10",
+      "schemaName": "InventoryLedgerSchemas",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "schemaFormat": "TYPESCRIPT_STATIC_CONTRACT",
+      "runtimeValidator": "MANUAL_BOUNDARY_VALIDATION",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "consumerModuleIds": ["mod.core-distribution.inventory", "mod.client.services"],
+      "interactionIds": ["IX-02", "IX-21"],
+      "sourceFile": "src/shared/inventory.ts",
+      "exportedSymbols": ["StockBalanceRecord", "StockMovementType", "InventoryErrorCode"],
+      "evolutionPolicy": "ADDITIVE_ONLY_WITHOUT_BREAKING_CHANGE_APPROVAL",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "SC-11",
+      "schemaName": "BatchInventorySchemas",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "schemaFormat": "TYPESCRIPT_STATIC_CONTRACT",
+      "runtimeValidator": "MANUAL_BOUNDARY_VALIDATION",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "consumerModuleIds": ["mod.core-distribution.inventory", "mod.client.services"],
+      "interactionIds": ["IX-02", "IX-21"],
+      "sourceFile": "src/shared/batchInventory.ts",
+      "exportedSymbols": ["BatchErrorCode", "BatchEventType"],
+      "evolutionPolicy": "ADDITIVE_ONLY_WITHOUT_BREAKING_CHANGE_APPROVAL",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "SC-12",
+      "schemaName": "WarehouseRecord",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "schemaFormat": "TYPESCRIPT_STATIC_CONTRACT",
+      "runtimeValidator": "MANUAL_BOUNDARY_VALIDATION",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "consumerModuleIds": ["mod.core-distribution.inventory", "mod.client.services"],
+      "interactionIds": ["IX-02", "IX-21"],
+      "sourceFile": "src/shared/warehouse.ts",
+      "exportedSymbols": ["WarehouseRecord"],
+      "evolutionPolicy": "ADDITIVE_ONLY_WITHOUT_BREAKING_CHANGE_APPROVAL",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "SC-13",
+      "schemaName": "ReservationRecord",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "CONTRACT_ONLY",
+      "schemaFormat": "TYPESCRIPT_STATIC_CONTRACT",
+      "runtimeValidator": "MANUAL_BOUNDARY_VALIDATION",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "consumerModuleIds": ["mod.core-distribution.inventory"],
+      "interactionIds": ["IX-02"],
+      "sourceFile": "src/shared/inventoryReservation.ts",
+      "exportedSymbols": ["ReservationRecord"],
+      "evolutionPolicy": "ADDITIVE_ONLY_WITHOUT_BREAKING_CHANGE_APPROVAL",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "SC-14",
+      "schemaName": "SalesCommandCentreStatusPayload",
+      "surface": "EXTERNAL_REST_API",
+      "implementationStatus": "IMPLEMENTED",
+      "schemaFormat": "TYPESCRIPT_STATIC_CONTRACT",
+      "runtimeValidator": "MANUAL_BOUNDARY_VALIDATION",
+      "ownerModuleId": "mod.server.sales",
+      "consumerModuleIds": ["mod.client.components"],
+      "interactionIds": ["IX-05", "IX-24", "IX-37B"],
+      "sourceFile": "server/sales/salesCommandCentreRouter.ts",
+      "exportedSymbols": ["SalesCommandCentreStatusPayload"],
+      "evolutionPolicy": "VERSIONED_ADDITIVE_ONLY_BREAKING_REQUIRES_MAJOR_VERSION_OR_NEW_ENDPOINT",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "SC-15",
+      "schemaName": "SalesCommandCentreReadModel",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "CONTRACT_ONLY",
+      "schemaFormat": "TYPESCRIPT_STATIC_CONTRACT",
+      "runtimeValidator": "MANUAL_BOUNDARY_VALIDATION",
+      "ownerModuleId": "mod.server.sales",
+      "consumerModuleIds": ["mod.client.components"],
+      "interactionIds": ["IX-24", "IX-37"],
+      "sourceFile": "server/sales/salesCommandCentre.ts",
+      "exportedSymbols": ["SalesCommandCentreReadModel"],
+      "evolutionPolicy": "ADDITIVE_ONLY_WITHOUT_BREAKING_CHANGE_APPROVAL",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "SC-16",
+      "schemaName": "DomainEventEnvelope",
+      "surface": "ASYNCHRONOUS_EVENT_CONTRACT",
+      "implementationStatus": "IMPLEMENTED",
+      "schemaFormat": "TYPESCRIPT_STATIC_CONTRACT",
+      "runtimeValidator": "MANUAL_BOUNDARY_VALIDATION",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "consumerModuleIds": ["mod.server.events", "mod.core-distribution.catalogue", "mod.core-distribution.inventory"],
+      "interactionIds": ["IX-26", "IX-27"],
+      "sourceFile": "src/shared/events.ts",
+      "exportedSymbols": ["DomainEventEnvelope", "EventHandlerRegistration"],
+      "evolutionPolicy": "SCHEMA_VERSION_INTEGER_REQUIRED_ADDITIVE_ONLY_WITHIN_VERSION",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "SC-17",
+      "schemaName": "SyncEnvelope",
+      "surface": "ASYNCHRONOUS_EVENT_CONTRACT",
+      "implementationStatus": "CONTRACT_ONLY",
+      "schemaFormat": "TYPESCRIPT_STATIC_CONTRACT",
+      "runtimeValidator": "MANUAL_BOUNDARY_VALIDATION",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "consumerModuleIds": ["mod.digital-operations.boundary"],
+      "interactionIds": ["IX-34"],
+      "sourceFile": "src/shared/events.ts",
+      "exportedSymbols": ["SyncEnvelope"],
+      "evolutionPolicy": "SCHEMA_VERSION_INTEGER_REQUIRED_ADDITIVE_ONLY_WITHIN_VERSION",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "SC-18",
+      "schemaName": "DomainEventBusContract",
+      "surface": "ASYNCHRONOUS_EVENT_CONTRACT",
+      "implementationStatus": "IMPLEMENTED",
+      "schemaFormat": "TYPESCRIPT_STATIC_CONTRACT",
+      "runtimeValidator": "MANUAL_BOUNDARY_VALIDATION",
+      "ownerModuleId": "mod.server.events",
+      "consumerModuleIds": ["mod.core-distribution.catalogue", "mod.core-distribution.inventory"],
+      "interactionIds": ["IX-26", "IX-27", "IX-34"],
+      "sourceFile": "server/events/eventBus.ts",
+      "exportedSymbols": ["PublishResult", "DomainEventBus"],
+      "evolutionPolicy": "SCHEMA_VERSION_INTEGER_REQUIRED_ADDITIVE_ONLY_WITHIN_VERSION",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "SC-19",
+      "schemaName": "CatalogueDomainEvents",
+      "surface": "ASYNCHRONOUS_EVENT_CONTRACT",
+      "implementationStatus": "IMPLEMENTED",
+      "schemaFormat": "TYPESCRIPT_STATIC_CONTRACT",
+      "runtimeValidator": "MANUAL_BOUNDARY_VALIDATION",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "consumerModuleIds": ["mod.core-distribution.catalogue", "mod.server.events"],
+      "interactionIds": ["IX-26"],
+      "sourceFile": "src/shared/catalogue.ts",
+      "exportedSymbols": ["CatalogueEventType", "ProductAuditEventPayload"],
+      "evolutionPolicy": "SCHEMA_VERSION_INTEGER_REQUIRED_ADDITIVE_ONLY_WITHIN_VERSION",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "SC-20",
+      "schemaName": "InventoryDomainEvents",
+      "surface": "ASYNCHRONOUS_EVENT_CONTRACT",
+      "implementationStatus": "IMPLEMENTED",
+      "schemaFormat": "TYPESCRIPT_STATIC_CONTRACT",
+      "runtimeValidator": "MANUAL_BOUNDARY_VALIDATION",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "consumerModuleIds": ["mod.core-distribution.inventory", "mod.server.events"],
+      "interactionIds": ["IX-27"],
+      "sourceFile": "src/shared/inventory.ts",
+      "exportedSymbols": ["InventoryEventType"],
+      "evolutionPolicy": "SCHEMA_VERSION_INTEGER_REQUIRED_ADDITIVE_ONLY_WITHIN_VERSION",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    }
+  ],
+  "unresolvedGaps": [
+    {
+      "id": "CG-GAP-01",
+      "status": "OPEN",
+      "title": "No generated OpenAPI, JSON Schema, or Protobuf artifacts exist on disk",
+      "evidence": "All 20 registered schemas are TypeScript static contracts with manual boundary validation; zero runtime schema-generation packages are installed."
+    },
+    {
+      "id": "CG-GAP-02",
+      "status": "OPEN",
+      "title": "No automated cross-version schema diff or breaking-change detector",
+      "evidence": "Compatibility classification (NON_BREAKING / CONDITIONALLY_BREAKING / BREAKING) is policy-defined; automated AST/JSON diffing requires baseline snapshots and Git history (NO_GIT_REPO)."
+    },
+    {
+      "id": "CG-GAP-03",
+      "status": "OPEN",
+      "title": "No durable event schema registry, transactional outbox, or wired subscribers",
+      "evidence": "DomainEventBus uses in-memory dedupe (MAX_SEEN_KEYS=5000) with 0 subscribers wired (OD-IR-03, OD-IR-T0)."
+    },
+    {
+      "id": "CG-GAP-04",
+      "status": "OPEN",
+      "title": "SalesCommandCentre DTOs live under server/sales/ instead of src/shared/",
+      "evidence": "Direct UI type-only imports from server/sales/* remain tracked as open F1.03 baseline debt BE-02/BE-03."
+    },
+    {
+      "id": "CG-GAP-05",
+      "status": "OPEN",
+      "title": "Unbacked PostgreSQL persistence and unmounted KPI module",
+      "evidence": "realPostgresVerified=false (OD-IR-01..06); distributionReconciliationRecoveryKpi.ts remains unmounted (OBS-P3713-03)."
+    },
+    {
+      "id": "CG-GAP-06",
+      "status": "OPEN",
+      "title": "Human owner handles pending and no remote Git hosting repository",
+      "evidence": "All 20 schema entries carry PENDING_OWNER_ASSIGNMENT under NO_GIT_REPO (OD-IR-10)."
+    }
+  ]
+}

@@ -1,0 +1,192 @@
+{
+  "policyVersion": "f1.03.v1",
+  "description": "Evidence-based architecture boundary and dependency policy for DISTROVA Phase 2 single-package modular monolith. Zero fabricated boundaries or silent suppressions.",
+  "expectedSharedBarrelExports": [
+    "./constants.ts",
+    "./money.ts",
+    "./quantity.ts",
+    "./security.ts",
+    "./events.ts",
+    "./domains.ts",
+    "./api.ts",
+    "./catalogue.ts",
+    "./catalogueTaxonomy.ts",
+    "./inventory.ts",
+    "./batchInventory.ts",
+    "./inventoryReservation.ts",
+    "./warehouse.ts",
+    "./transferContracts.ts",
+    "./custodyContracts.ts",
+    "./planningContracts.ts",
+    "./vanLoadPlanningContracts.ts",
+    "./locationContracts.ts",
+    "./custodyAssignmentContracts.ts",
+    "./stockLocationCustodyRecords.ts",
+    "./availabilityClassificationContracts.ts",
+    "./crossLocationConsistencyContracts.ts",
+    "./securityTenantIsolationContracts.ts",
+    "./reconciliationDiagnosticContracts.ts",
+    "./replenishmentPlanningContracts.ts",
+    "./replenishmentRecommendationRules.ts",
+    "./transferQuantityPlanning.ts",
+    "./batchFefoReservationPlanning.ts",
+    "./planningExplainabilityDiagnostics.ts"
+  ],
+  "rules": [
+    { "id": "AB-01", "summary": "src/shared must not import server/*, src/components/*, src/services/*, or src/app (runtime or type-only)." },
+    { "id": "AB-02", "summary": "Client layers (src/components, src/services, src/app) must not import server/* (runtime or type-only)." },
+    { "id": "AB-03", "summary": "server/* must not import client layers (src/components, src/services, src/app)." },
+    { "id": "AB-04", "summary": "Isomorphic/browser code under src/* must not import Node.js built-in modules." },
+    { "id": "AB-05", "summary": "src/services must not reverse-import src/components or src/app." },
+    { "id": "AB-06", "summary": "Bounded modules under server/modules/<domainA>/* must not runtime-import server/modules/<domainB>/*." },
+    { "id": "AB-07", "summary": "Cross-domain type-only imports between server/modules/<domainA>/* and server/modules/<domainB>/* must be explicitly registered as approved integration exceptions." },
+    { "id": "AB-08", "summary": "src/shared/index.ts legacy barrel must remain isolated (exact 29 legacy exports; P5-P11 deep-import only)." },
+    { "id": "AB-09", "summary": "Zero runtime circular dependencies permitted across src/ and server/." },
+    { "id": "AB-10", "summary": "Zero new type-only circular dependencies permitted across src/ and server/ (only OBS-P3713-01 baseline debt tracked)." },
+    { "id": "AB-11", "summary": "No unapproved require(...) or runtime dynamic import(...) bypasses of internal modules in src/ or server/." },
+    { "id": "AB-12", "summary": "No unresolved relative or @/ module imports in src/ or server/ (CSS side-effect imports excluded)." },
+    { "id": "AB-13", "summary": "server/db, server/sales, and server/warehouse must not runtime-import server/modules/*; type-only imports must be explicitly registered." }
+  ],
+  "approvedExceptions": [
+    {
+      "id": "AE-01",
+      "ruleId": "AB-07",
+      "from": "server/modules/operational-intelligence/costIntelligenceSecurityRouter.ts",
+      "to": "server/modules/core-distribution/catalogue/router.ts",
+      "edgeKind": "type",
+      "symbol": "PrincipalResolver",
+      "status": "PRE_EXISTING_INTEGRATION_EXCEPTION",
+      "ownerRole": "Technical Owner / Security Owner (handle PENDING_OWNER_ASSIGNMENT)",
+      "rationale": "P3.9.11 reuses canonical PrincipalResolver type without runtime coupling or duplicating auth resolver contracts."
+    },
+    {
+      "id": "AE-02",
+      "ruleId": "AB-07",
+      "from": "server/modules/operational-intelligence/costIntelligenceSecurityRouter.ts",
+      "to": "server/modules/core-distribution/inventory/warehouseRouter.ts",
+      "edgeKind": "type",
+      "symbol": "WarehouseAccessResolver",
+      "status": "PRE_EXISTING_INTEGRATION_EXCEPTION",
+      "ownerRole": "Technical Owner / Security Owner (handle PENDING_OWNER_ASSIGNMENT)",
+      "rationale": "P3.9.11 reuses canonical WarehouseAccessResolver type (MW-GAP-10) without runtime coupling."
+    },
+    {
+      "id": "AE-03",
+      "ruleId": "AB-07",
+      "from": "server/modules/operational-intelligence/intelligenceSecurityRouter.ts",
+      "to": "server/modules/core-distribution/catalogue/router.ts",
+      "edgeKind": "type",
+      "symbol": "PrincipalResolver",
+      "status": "PRE_EXISTING_INTEGRATION_EXCEPTION",
+      "ownerRole": "Technical Owner / Security Owner (handle PENDING_OWNER_ASSIGNMENT)",
+      "rationale": "P3.8.10 reuses canonical PrincipalResolver type without runtime coupling or duplicating auth resolver contracts."
+    },
+    {
+      "id": "AE-04",
+      "ruleId": "AB-07",
+      "from": "server/modules/operational-intelligence/intelligenceSecurityRouter.ts",
+      "to": "server/modules/core-distribution/inventory/warehouseRouter.ts",
+      "edgeKind": "type",
+      "symbol": "WarehouseAccessResolver",
+      "status": "PRE_EXISTING_INTEGRATION_EXCEPTION",
+      "ownerRole": "Technical Owner / Security Owner (handle PENDING_OWNER_ASSIGNMENT)",
+      "rationale": "P3.8.10 reuses canonical WarehouseAccessResolver type (MW-GAP-10) without runtime coupling."
+    },
+    {
+      "id": "AE-05",
+      "ruleId": "AB-13",
+      "from": "server/db/unitOfWork.ts",
+      "to": "server/modules/core-distribution/inventory/repository.ts",
+      "edgeKind": "type",
+      "symbol": "LedgerLockKey",
+      "status": "PRE_EXISTING_INTEGRATION_EXCEPTION",
+      "ownerRole": "Technical Owner (handle PENDING_OWNER_ASSIGNMENT)",
+      "rationale": "UnitOfWork types lock-key ordering with LedgerLockKey without runtime coupling."
+    },
+    {
+      "id": "AE-06",
+      "ruleId": "AB-13",
+      "from": "server/sales/salesCommandCentreRouter.ts",
+      "to": "server/modules/core-distribution/catalogue/router.ts",
+      "edgeKind": "type",
+      "symbol": "PrincipalResolver",
+      "status": "PRE_EXISTING_INTEGRATION_EXCEPTION",
+      "ownerRole": "Technical Owner / Security Owner (handle PENDING_OWNER_ASSIGNMENT)",
+      "rationale": "P6.17 sales command centre router reuses canonical PrincipalResolver type without runtime coupling."
+    },
+    {
+      "id": "AE-07",
+      "ruleId": "AB-13",
+      "from": "server/warehouse/locationInventoryVisibility.ts",
+      "to": "server/modules/core-distribution/inventory/warehouseProjection.ts",
+      "edgeKind": "type",
+      "symbol": "ProjectedWarehousePositionRecord",
+      "status": "PRE_EXISTING_INTEGRATION_EXCEPTION",
+      "ownerRole": "Technical Owner (handle PENDING_OWNER_ASSIGNMENT)",
+      "rationale": "P7.09 warehouse read-model reuses canonical ProjectedWarehousePositionRecord type without runtime coupling."
+    },
+    {
+      "id": "AE-08",
+      "ruleId": "AB-13",
+      "from": "server/warehouse/reliabilityFoundation.ts",
+      "to": "server/modules/core-distribution/inventory/repository.ts",
+      "edgeKind": "type",
+      "symbol": "LedgerLockKey",
+      "status": "PRE_EXISTING_INTEGRATION_EXCEPTION",
+      "ownerRole": "Technical Owner (handle PENDING_OWNER_ASSIGNMENT)",
+      "rationale": "P7 reliability foundation reuses canonical LedgerLockKey type without runtime coupling."
+    }
+  ],
+  "baselineViolations": [
+    {
+      "id": "BE-01",
+      "ruleId": "AB-01",
+      "from": "src/shared/warehouseLocationVisibilityContracts.ts",
+      "to": "server/modules/core-distribution/inventory/warehouseProjection.ts",
+      "edgeKind": "type",
+      "line": 22,
+      "symbol": "ProjectedWarehousePositionRecord",
+      "status": "OPEN_BASELINE_DEBT",
+      "ownerRole": "Technical Owner (handle PENDING_OWNER_ASSIGNMENT)",
+      "rationale": "Pre-existing P7.09 type-only reverse import from src/shared to server/modules; erased at runtime but violates pure shared-layer direction. Preserved unmodified in F1.03; remediate by extracting type into src/shared/ in a dedicated task."
+    },
+    {
+      "id": "BE-02",
+      "ruleId": "AB-02",
+      "from": "src/components/sales-command-centre/SalesCommandCentreView.tsx",
+      "to": "server/sales/salesCommandCentre.ts",
+      "edgeKind": "type",
+      "line": 17,
+      "symbol": "CommandCentreException, ExceptionSeverity, SalesCommandCentreReadModel",
+      "status": "OPEN_BASELINE_DEBT",
+      "ownerRole": "Technical Owner (handle PENDING_OWNER_ASSIGNMENT)",
+      "rationale": "Pre-existing P6.17 type-only UI import from server/sales; erased at runtime. Preserved unmodified in F1.03; remediate by moving shared read-model DTO types into src/shared/."
+    },
+    {
+      "id": "BE-03",
+      "ruleId": "AB-02",
+      "from": "src/components/sales-command-centre/SalesCommandCentreView.tsx",
+      "to": "server/sales/salesCommandCentreRouter.ts",
+      "edgeKind": "type",
+      "line": 18,
+      "symbol": "SalesCommandCentreStatusPayload",
+      "status": "OPEN_BASELINE_DEBT",
+      "ownerRole": "Technical Owner (handle PENDING_OWNER_ASSIGNMENT)",
+      "rationale": "Pre-existing P6.17 type-only UI import from server/sales router; erased at runtime. Preserved unmodified in F1.03; remediate by moving payload DTO type into src/shared/."
+    },
+    {
+      "id": "BE-04",
+      "ruleId": "AB-10",
+      "cycle": [
+        "src/shared/batchInventory.ts",
+        "src/shared/inventory.ts",
+        "src/shared/warehouse.ts"
+      ],
+      "edgeKind": "type",
+      "reference": "OBS-P3713-01",
+      "status": "OPEN_UNRESOLVED_NON_RUNTIME",
+      "ownerRole": "Technical Owner (handle PENDING_OWNER_ASSIGNMENT)",
+      "rationale": "Historical OBS-P3713-01 static import cycle where inventory.ts:50 uses import type (erased at runtime). Zero runtime cycles exist in src/ or server/."
+    }
+  ]
+}

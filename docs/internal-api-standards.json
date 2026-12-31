@@ -1,0 +1,369 @@
+{
+  "standardsVersion": "f1.07.v1",
+  "description": "Enforceable internal API design standards for DISTROVA's modular monolith, anchored to F1.03 boundaries (AB-01..AB-13, AE-01..AE-08, BE-01..BE-04), F1.04 ownership registry (23 modules), and F1.06 interaction contracts (41 records). Zero invented business APIs or false implementation claims.",
+  "surfaceDefinitions": [
+    {
+      "id": "INTERNAL_APPLICATION_INTERFACE",
+      "description": "In-process TypeScript contracts, router factories, resolver/repository interfaces, and audit sinks invoked within the modular monolith.",
+      "transport": "IN_PROCESS_TYPESCRIPT",
+      "canonicalLocations": ["server/modules/<domain>/<module>/", "server/middleware/", "server/routes/", "src/shared/"],
+      "failureContract": "Explicit typed null/union return or sanitized domain error; never silently coerce missing data to zero."
+    },
+    {
+      "id": "EXTERNAL_REST_API",
+      "description": "HTTP JSON endpoints mounted under /api/* using the shared ApiResponse<TData> envelope and centralized request/error middleware.",
+      "transport": "HTTP_JSON",
+      "canonicalLocations": ["src/shared/api.ts", "server/app.ts", "server/middleware/requestContext.ts", "server/middleware/errorHandler.ts"],
+      "failureContract": "ApiError envelope with ApiErrorCode, meta.requestId, meta.apiVersion, optional meta.tenantId, and fail-closed 400/401/403/404/405/413/501/500 statuses."
+    },
+    {
+      "id": "ASYNCHRONOUS_EVENT_CONTRACT",
+      "description": "Typed domain event and offline sync envelopes exchanged through DomainEventBus (currently in-memory, publish-side only, 0 subscribers wired).",
+      "transport": "IN_MEMORY_EVENT_BUS",
+      "canonicalLocations": ["src/shared/events.ts", "server/events/eventBus.ts"],
+      "failureContract": "Idempotency dedupe key [tenantId, eventType, idempotencyKey] with MAX_SEEN_KEYS=5000; durable delivery requires future PostgreSQL transactional outbox (OD-IR-03/T0)."
+    }
+  ],
+  "standards": [
+    {
+      "id": "IAS-01",
+      "title": "Interface Ownership & Provider/Consumer Responsibilities",
+      "category": "OWNERSHIP",
+      "requirement": "Every exported internal interface must map to a single owning module in F1.04 (docs/module-ownership-registry.json) and trace to F1.06 interaction records. Providers maintain contract stability and fail closed; consumers depend only on documented exports without mutating provider state.",
+      "enforcement": "AUTOMATED"
+    },
+    {
+      "id": "IAS-02",
+      "title": "Explicit Input & Output Types",
+      "category": "TYPE_SAFETY",
+      "requirement": "Internal interfaces, factory options, resolvers, and DTOs must declare explicit TypeScript input/output types with readonly properties where practical. Explicit any and type-suppression directives are prohibited (F1.05 STD-03).",
+      "enforcement": "AUTOMATED_PARTIAL"
+    },
+    {
+      "id": "IAS-03",
+      "title": "Request Context & Tenant Context Propagation",
+      "category": "CONTEXT",
+      "requirement": "HTTP-facing boundaries must propagate RequestContext (requestId, correlationId, optional idempotencyKey, optional TenantContext) via attachRequestContext. Unverified header-derived tenant IDs must remain marked source='header_unverified' until verified auth populates AuthPrincipal.",
+      "enforcement": "AUTOMATED_PARTIAL"
+    },
+    {
+      "id": "IAS-04",
+      "title": "Authentication & Authorization Expectations",
+      "category": "SECURITY",
+      "requirement": "Protected routers must accept explicit PrincipalResolver and scope resolvers (e.g., WarehouseAccessResolver) and fail closed (401 without verified principal, 403 without scope/policy approval, 501 for unbacked reads). AI/intelligence interfaces stay strictly advisory (AI_AUTHORITY_MODE=advisory_only).",
+      "enforcement": "DOCUMENTED_WITH_SPOT_CHECKS"
+    },
+    {
+      "id": "IAS-05",
+      "title": "Validation at Module Boundaries",
+      "category": "VALIDATION",
+      "requirement": "External inputs, headers, and cross-module command payloads must be validated at the boundary before invoking domain logic (e.g., SAFE_ID_PATTERN header sanitization, express.json 100kb limit, requireTenantContext, requireIdempotencyKey).",
+      "enforcement": "AUTOMATED_PARTIAL"
+    },
+    {
+      "id": "IAS-06",
+      "title": "Typed Success & Failure Results",
+      "category": "RESULTS",
+      "requirement": "External REST endpoints must return ApiSuccess<TData> or ApiError (ApiResponse<TData>). Internal event publishing returns PublishResult. Internal lookups must distinguish missing data (null/explicit unavailable state) from zero or empty success.",
+      "enforcement": "AUTOMATED_PARTIAL"
+    },
+    {
+      "id": "IAS-07",
+      "title": "Error Classification & Propagation",
+      "category": "ERRORS",
+      "requirement": "Errors crossing HTTP boundaries must map to canonical ApiErrorCode values through sendError and globalErrorHandler without exposing stack traces, SQL errors, or internal file paths. Unhandled errors return sanitized 500 InternalError.",
+      "enforcement": "AUTOMATED"
+    },
+    {
+      "id": "IAS-08",
+      "title": "Timeout & Cancellation Expectations",
+      "category": "RESILIENCE",
+      "requirement": "Client API calls supporting superseding requests should use AbortController cancellation (verified in src/services/taxonomyClient.ts). Server-side deadlines and AbortSignal propagation across internal async resolvers remain an open gap (IG-03).",
+      "enforcement": "DOCUMENTED_WITH_GAP"
+    },
+    {
+      "id": "IAS-09",
+      "title": "Encapsulation & Prohibited Internal Access",
+      "category": "ENCAPSULATION",
+      "requirement": "Direct mutation of another module's authoritative repository/state is prohibited. Layer boundaries (AB-01..AB-13) forbid reverse imports (shared->server, services->components, server->client) and cross-domain runtime imports; pre-existing type-only exceptions (AE-01..AE-08) and baseline debt (BE-01..BE-04) remain explicitly tracked.",
+      "enforcement": "AUTOMATED"
+    },
+    {
+      "id": "IAS-10",
+      "title": "Naming, Location, Documentation & Discoverability",
+      "category": "DISCOVERABILITY",
+      "requirement": "Router factories use create<Name>Router; auth/access resolvers use <Name>Resolver; repositories use <Name>Repository; audit hooks use <Name>AuditSink. Cross-boundary isomorphic DTOs belong in src/shared/; internal interfaces must be discoverable through F1.04, F1.06, and this F1.07 inventory.",
+      "enforcement": "AUTOMATED"
+    }
+  ],
+  "verifiedInterfaces": [
+    {
+      "id": "IF-01",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.server.entry",
+      "sourceFile": "server/app.ts",
+      "exportedSymbols": ["createApiApp", "CreateApiAppOptions"],
+      "interactionIds": ["IX-01", "IX-02", "IX-03", "IX-04", "IX-05", "IX-06", "IX-07"],
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "IF-02",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.server.modules-root",
+      "sourceFile": "server/modules/index.ts",
+      "exportedSymbols": ["DOMAIN_MODULES"],
+      "interactionIds": ["IX-07"],
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "IF-03",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.server.modules-root",
+      "sourceFile": "server/modules/boundaryFactory.ts",
+      "exportedSymbols": ["DomainModuleBoundary", "createDomainBoundaryModule"],
+      "interactionIds": ["IX-07"],
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "IF-04",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.server.middleware",
+      "sourceFile": "server/middleware/requestContext.ts",
+      "exportedSymbols": ["RequestContext", "buildApiMeta", "sendSuccess", "sendError", "attachRequestContext", "requireTenantContext", "requireIdempotencyKey"],
+      "interactionIds": ["IX-11"],
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "IF-05",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.server.middleware",
+      "sourceFile": "server/middleware/errorHandler.ts",
+      "exportedSymbols": ["apiNotFoundHandler", "globalErrorHandler"],
+      "interactionIds": ["IX-11"],
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "IF-06",
+      "surface": "EXTERNAL_REST_API",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "sourceFile": "src/shared/api.ts",
+      "exportedSymbols": ["ApiErrorCode", "ApiMeta", "ApiSuccess", "ApiError", "ApiResponse", "PaginatedResult"],
+      "interactionIds": ["IX-10", "IX-11"],
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "IF-07",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "sourceFile": "src/shared/security.ts",
+      "exportedSymbols": ["TenantContext", "AuthPrincipal"],
+      "interactionIds": ["IX-10", "IX-11"],
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "IF-08",
+      "surface": "ASYNCHRONOUS_EVENT_CONTRACT",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "sourceFile": "src/shared/events.ts",
+      "exportedSymbols": ["DomainEventEnvelope", "EventHandlerRegistration", "SyncEnvelope"],
+      "interactionIds": ["IX-26", "IX-27"],
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "IF-09",
+      "surface": "ASYNCHRONOUS_EVENT_CONTRACT",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.server.events",
+      "sourceFile": "server/events/eventBus.ts",
+      "exportedSymbols": ["PublishResult", "DomainEventBus", "domainEventBus"],
+      "interactionIds": ["IX-26", "IX-27", "IX-34"],
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "IF-10",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.core-distribution.catalogue",
+      "sourceFile": "server/modules/core-distribution/catalogue/router.ts",
+      "exportedSymbols": ["PrincipalResolver", "InMemoryIdempotencyStore", "createCatalogueRouter"],
+      "interactionIds": ["IX-01", "IX-12", "IX-13", "IX-15", "IX-18"],
+      "linkedExceptions": ["AE-01", "AE-03", "AE-06"],
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "IF-11",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.core-distribution.catalogue",
+      "sourceFile": "server/modules/core-distribution/catalogue/taxonomyRouter.ts",
+      "exportedSymbols": ["createTaxonomyRouter"],
+      "interactionIds": ["IX-01"],
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "IF-12",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.core-distribution.catalogue",
+      "sourceFile": "server/modules/core-distribution/catalogue/repository.ts",
+      "exportedSymbols": ["ProductRepository"],
+      "interactionIds": ["IX-12"],
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "IF-13",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.core-distribution.inventory",
+      "sourceFile": "server/modules/core-distribution/inventory/service.ts",
+      "exportedSymbols": ["LedgerBaseUnitResolver"],
+      "interactionIds": ["IX-25"],
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "IF-14",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.core-distribution.inventory",
+      "sourceFile": "server/modules/core-distribution/inventory/warehouseRouter.ts",
+      "exportedSymbols": ["WarehouseAccessResolver", "createWarehouseRouter"],
+      "interactionIds": ["IX-02", "IX-14", "IX-16"],
+      "linkedExceptions": ["AE-02", "AE-04"],
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "IF-15",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.core-distribution.inventory",
+      "sourceFile": "server/modules/core-distribution/inventory/router.ts",
+      "exportedSymbols": ["createInventoryRouter"],
+      "interactionIds": ["IX-02"],
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "IF-16",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.core-distribution.inventory",
+      "sourceFile": "server/modules/core-distribution/inventory/distributionSecurityRouter.ts",
+      "exportedSymbols": ["createDistributionSecurityRouter"],
+      "interactionIds": ["IX-02"],
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "IF-17",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.core-distribution.inventory",
+      "sourceFile": "server/modules/core-distribution/inventory/repository.ts",
+      "exportedSymbols": ["LedgerLockKey"],
+      "interactionIds": ["IX-17", "IX-19B"],
+      "linkedExceptions": ["AE-05", "AE-08"],
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "IF-18",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.core-distribution.inventory",
+      "sourceFile": "server/modules/core-distribution/inventory/warehouseProjection.ts",
+      "exportedSymbols": ["ProjectedWarehousePositionRecord"],
+      "interactionIds": ["IX-19"],
+      "linkedExceptions": ["AE-07"],
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "IF-19",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.operational-intelligence.inventory-intelligence",
+      "sourceFile": "server/modules/operational-intelligence/intelligenceSecurityRouter.ts",
+      "exportedSymbols": ["IntelligenceAuditSink", "createIntelligenceSecurityRouter"],
+      "interactionIds": ["IX-03", "IX-15", "IX-16"],
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "IF-20",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.operational-intelligence.cost-intelligence",
+      "sourceFile": "server/modules/operational-intelligence/costIntelligenceSecurityRouter.ts",
+      "exportedSymbols": ["CostIntelligenceAuditSink", "createCostIntelligenceSecurityRouter"],
+      "interactionIds": ["IX-04", "IX-13", "IX-14"],
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "IF-21",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.server.sales",
+      "sourceFile": "server/sales/salesCommandCentreRouter.ts",
+      "exportedSymbols": ["createSalesCommandCentreRouter"],
+      "interactionIds": ["IX-05", "IX-18"],
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "IF-22",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.server.health",
+      "sourceFile": "server/routes/health.ts",
+      "exportedSymbols": ["createHealthRouter"],
+      "interactionIds": ["IX-06"],
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    }
+  ],
+  "unresolvedGaps": [
+    {
+      "id": "IG-01",
+      "status": "OPEN",
+      "title": "Shared auth/access types reside in module-internal router/repository files",
+      "evidence": "PrincipalResolver, WarehouseAccessResolver, LedgerLockKey, and ProjectedWarehousePositionRecord live inside core-distribution files, producing type-only exceptions AE-01..AE-08.",
+      "relatedDecisions": ["AE-01..AE-08"]
+    },
+    {
+      "id": "IG-02",
+      "status": "OPEN",
+      "title": "No uniform in-process Result<T, E> union across internal services",
+      "evidence": "REST routes consistently use ApiResponse<TData>, whereas internal resolvers and services mix typed values, null returns, and thrown errors.",
+      "relatedDecisions": ["IAS-06"]
+    },
+    {
+      "id": "IG-03",
+      "status": "OPEN",
+      "title": "Standardized timeout and AbortSignal budgets not enforced across all clients and internal async resolvers",
+      "evidence": "src/services/taxonomyClient.ts implements AbortController cancellation; other browser clients and server-side resolver callbacks rely on caller/fetch defaults.",
+      "relatedDecisions": ["IAS-08"]
+    },
+    {
+      "id": "IG-04",
+      "status": "OPEN",
+      "title": "In-memory DomainEventBus lacks durable delivery, transactional outbox, and wired subscribers",
+      "evidence": "server/events/eventBus.ts uses MAX_SEEN_KEYS=5000 in-memory dedupe with 0 domainEventBus.register() subscribers wired.",
+      "relatedDecisions": ["OD-IR-03", "OD-IR-T0"]
+    },
+    {
+      "id": "IG-05",
+      "status": "OPEN",
+      "title": "Unmounted KPI helper and unbacked PostgreSQL adapter",
+      "evidence": "distributionReconciliationRecoveryKpi.ts remains unmounted (OBS-P3713-03); live PostgreSQL persistence remains unverified (realPostgresVerified=false).",
+      "relatedDecisions": ["OBS-P3713-03", "OD-IR-01..06"]
+    },
+    {
+      "id": "IG-06",
+      "status": "OPEN",
+      "title": "Human owner handles pending and no remote Git hosting repository",
+      "evidence": "All 22 verified interface entries carry PENDING_OWNER_ASSIGNMENT under NO_GIT_REPO status.",
+      "relatedDecisions": ["OD-IR-10"]
+    }
+  ]
+}

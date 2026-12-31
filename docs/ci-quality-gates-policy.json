@@ -1,0 +1,154 @@
+{
+  "policyVersion": "f1.29.v1",
+  "task": "F1.29 — CI Quality Gates & Automated Verification",
+  "authoritativeReferences": [
+    "package.json",
+    ".github/workflows/governance-check.yml",
+    "docs/toolchain-command-registry.json",
+    "docs/regression-negative-testing-policy.json",
+    "docs/secret-protection-policy.json",
+    "docs/dependency-security-license-policy.json",
+    "docs/supply-chain-integrity-policy.json",
+    "docs/error-handling-failure-policy.json",
+    "docs/observability-telemetry-policy.json"
+  ],
+  "gateOutcomes": ["PASS", "FAIL", "BLOCKED", "NOT_APPLICABLE"],
+  "executionPolicy": {
+    "deterministicOrderRequired": true,
+    "failFast": true,
+    "allowSkippingRequiredGates": false,
+    "allowContinueOnError": false,
+    "allowOrTrueBypass": false,
+    "preserveCommandEvidence": true,
+    "evidenceFields": ["command", "exitCode", "status", "durationMs", "timestampUtc"]
+  },
+  "gateClassifications": [
+    { "id": "REPO_ARCHITECTURE_INTEGRITY", "description": "Workspace, governance, architecture boundaries, ownership, engineering standards, interactions, internal APIs, contracts, versioning, sync, events, transactions, toolchain, and CI gates." },
+    { "id": "TYPESCRIPT_CODE_QUALITY", "description": "Strict TypeScript compilation, type-safety ratchet, and static code-quality checks." },
+    { "id": "TESTING_PYRAMID", "description": "Unit, integration, API contract, E2E workflow testing governance, and full discovered test execution." },
+    { "id": "REGRESSION_TEST_DATA", "description": "SHA-256 regression baseline protection, negative test governance, and test-data/isolation controls." },
+    { "id": "SECRET_SENSITIVE_DATA", "description": "Secret scanning, sensitive data classification, and environment/configuration safety." },
+    { "id": "DEPENDENCY_LICENSE", "description": "Dependency governance, lockfile integrity, and license compliance controls." },
+    { "id": "SBOM_PROVENANCE_ARTIFACTS", "description": "CycloneDX 1.5 SBOM, honest build provenance, and post-build dist SHA-256 artifact integrity." },
+    { "id": "ERROR_HANDLING_OBSERVABILITY", "description": "Failure taxonomy, safe HTTP error responses, structured logging, redaction, correlation, and metric-cardinality governance." }
+  ],
+  "canonicalVerificationGates": [
+    { "order": 1, "id": "GATE-01", "command": "verify:workspace", "classification": "REPO_ARCHITECTURE_INTEGRITY", "required": true, "enabled": true, "severity": "CRITICAL" },
+    { "order": 2, "id": "GATE-02", "command": "verify:governance", "classification": "REPO_ARCHITECTURE_INTEGRITY", "required": true, "enabled": true, "severity": "CRITICAL" },
+    { "order": 3, "id": "GATE-03", "command": "verify:standards", "classification": "REPO_ARCHITECTURE_INTEGRITY", "required": true, "enabled": true, "severity": "HIGH" },
+    { "order": 4, "id": "GATE-04", "command": "verify:ownership", "classification": "REPO_ARCHITECTURE_INTEGRITY", "required": true, "enabled": true, "severity": "HIGH" },
+    { "order": 5, "id": "GATE-05", "command": "verify:interactions", "classification": "REPO_ARCHITECTURE_INTEGRITY", "required": true, "enabled": true, "severity": "HIGH" },
+    { "order": 6, "id": "GATE-06", "command": "verify:internal-apis", "classification": "REPO_ARCHITECTURE_INTEGRITY", "required": true, "enabled": true, "severity": "HIGH" },
+    { "order": 7, "id": "GATE-07", "command": "verify:contracts", "classification": "REPO_ARCHITECTURE_INTEGRITY", "required": true, "enabled": true, "severity": "HIGH" },
+    { "order": 8, "id": "GATE-08", "command": "verify:versioning", "classification": "REPO_ARCHITECTURE_INTEGRITY", "required": true, "enabled": true, "severity": "HIGH" },
+    { "order": 9, "id": "GATE-09", "command": "verify:sync", "classification": "REPO_ARCHITECTURE_INTEGRITY", "required": true, "enabled": true, "severity": "HIGH" },
+    { "order": 10, "id": "GATE-10", "command": "verify:events", "classification": "REPO_ARCHITECTURE_INTEGRITY", "required": true, "enabled": true, "severity": "HIGH" },
+    { "order": 11, "id": "GATE-11", "command": "verify:transactions", "classification": "REPO_ARCHITECTURE_INTEGRITY", "required": true, "enabled": true, "severity": "CRITICAL" },
+    { "order": 12, "id": "GATE-12", "command": "verify:dependencies", "classification": "DEPENDENCY_LICENSE", "required": true, "enabled": true, "severity": "HIGH" },
+    { "order": 13, "id": "GATE-13", "command": "verify:dep-security", "classification": "DEPENDENCY_LICENSE", "required": true, "enabled": true, "severity": "CRITICAL" },
+    { "order": 14, "id": "GATE-14", "command": "verify:types", "classification": "TYPESCRIPT_CODE_QUALITY", "required": true, "enabled": true, "severity": "CRITICAL" },
+    { "order": 15, "id": "GATE-15", "command": "verify:quality", "classification": "TYPESCRIPT_CODE_QUALITY", "required": true, "enabled": true, "severity": "HIGH" },
+    { "order": 16, "id": "GATE-16", "command": "verify:env", "classification": "SECRET_SENSITIVE_DATA", "required": true, "enabled": true, "severity": "CRITICAL" },
+    { "order": 17, "id": "GATE-17", "command": "verify:secrets", "classification": "SECRET_SENSITIVE_DATA", "required": true, "enabled": true, "severity": "CRITICAL" },
+    { "order": 18, "id": "GATE-18", "command": "verify:toolchain", "classification": "REPO_ARCHITECTURE_INTEGRITY", "required": true, "enabled": true, "severity": "HIGH" },
+    { "order": 19, "id": "GATE-19", "command": "verify:unit-testing", "classification": "TESTING_PYRAMID", "required": true, "enabled": true, "severity": "HIGH" },
+    { "order": 20, "id": "GATE-20", "command": "verify:integration-testing", "classification": "TESTING_PYRAMID", "required": true, "enabled": true, "severity": "HIGH" },
+    { "order": 21, "id": "GATE-21", "command": "verify:contract-tests", "classification": "TESTING_PYRAMID", "required": true, "enabled": true, "severity": "HIGH" },
+    { "order": 22, "id": "GATE-22", "command": "verify:e2e", "classification": "TESTING_PYRAMID", "required": true, "enabled": true, "severity": "HIGH" },
+    { "order": 23, "id": "GATE-23", "command": "verify:regression", "classification": "REGRESSION_TEST_DATA", "required": true, "enabled": true, "severity": "CRITICAL" },
+    { "order": 24, "id": "GATE-24", "command": "verify:test-data", "classification": "REGRESSION_TEST_DATA", "required": true, "enabled": true, "severity": "HIGH" },
+    { "order": 25, "id": "GATE-25", "command": "verify:error-handling", "classification": "ERROR_HANDLING_OBSERVABILITY", "required": true, "enabled": true, "severity": "HIGH" },
+    { "order": 26, "id": "GATE-26", "command": "verify:observability", "classification": "ERROR_HANDLING_OBSERVABILITY", "required": true, "enabled": true, "severity": "HIGH" },
+    { "order": 27, "id": "GATE-27", "command": "verify:supply-chain", "classification": "SBOM_PROVENANCE_ARTIFACTS", "required": true, "enabled": true, "severity": "CRITICAL" },
+    { "order": 28, "id": "GATE-28", "command": "verify:ci-gates", "classification": "REPO_ARCHITECTURE_INTEGRITY", "required": true, "enabled": true, "severity": "CRITICAL" },
+    { "order": 29, "id": "GATE-29", "command": "verify:architecture", "classification": "REPO_ARCHITECTURE_INTEGRITY", "required": true, "enabled": true, "severity": "CRITICAL" },
+    { "order": 30, "id": "GATE-30", "command": "lint", "classification": "TYPESCRIPT_CODE_QUALITY", "required": true, "enabled": true, "severity": "CRITICAL" },
+    { "order": 31, "id": "GATE-31", "command": "build", "classification": "SBOM_PROVENANCE_ARTIFACTS", "required": true, "enabled": true, "severity": "CRITICAL" },
+    { "order": 32, "id": "GATE-32", "command": "test:all", "classification": "TESTING_PYRAMID", "required": true, "enabled": true, "severity": "CRITICAL" }
+  ],
+  "stagedWorkflowInventory": {
+    "workflowPath": ".github/workflows/governance-check.yml",
+    "expectedSha256": "8b04cbeb062e371bcf1ff5f391588c58c4ae81de80864219414b9ef809e419cb",
+    "status": "staged_inactive_no_git_repo",
+    "requiredPermissionContents": "read",
+    "requiresTimeoutMinutes": true,
+    "directStepsObserved": [
+      "verify-workspace.mjs",
+      "verify-governance.mjs",
+      "verify-architecture.mjs",
+      "verify-ownership.mjs",
+      "verify-standards.mjs",
+      "npm run lint",
+      "npm run build",
+      "6 F1 foundation test files"
+    ]
+  },
+  "ciSafeDataHandling": {
+    "allowProductionSecretsInCiLogs": false,
+    "allowProductionCustomerDataInTests": false,
+    "allowUnredactedEnvDumps": false,
+    "postBuildArtifactIntegrityRequired": true,
+    "regressionBaselineCountPinned": 4
+  },
+  "hostingAndEnforcementReality": {
+    "localVerificationAvailable": true,
+    "remoteCiActive": false,
+    "githubActionsVerified": false,
+    "branchProtectionActive": false,
+    "mandatoryPrChecksActive": false,
+    "requiredReviewersEnforced": false,
+    "egrsPeqStatus": "unresolved_not_invented",
+    "honestyNote": "Workspace is in NO_GIT_REPO mode (OD-IR-10). All enforcement is local only; remote GitHub Actions, branch protection, and mandatory PR checks are unavailable and inactive."
+  },
+  "unresolvedGaps": [
+    {
+      "id": "CG-GAP-01",
+      "severity": "high",
+      "status": "open",
+      "title": "No Git repository or remote CI execution active (NO_GIT_REPO)",
+      "detail": "All quality gates execute locally only; remote GitHub Actions execution is unverified and inactive (OD-IR-10)."
+    },
+    {
+      "id": "CG-GAP-02",
+      "severity": "high",
+      "status": "open",
+      "title": "No branch protection, required reviewers, or mandatory PR status checks",
+      "detail": "Hosting-level controls require connecting an authoritative Git repository and administrator configuration."
+    },
+    {
+      "id": "CG-GAP-03",
+      "severity": "medium",
+      "status": "open",
+      "title": "Staged workflow directly lists F1.01–F1.05 standalone scripts and 6 test files only",
+      "detail": "While verify-architecture.mjs cascades F1.04 and F1.06–F1.29, .github/workflows/governance-check.yml remains unmodified and does not invoke npm run test:all directly."
+    },
+    {
+      "id": "CG-GAP-04",
+      "severity": "medium",
+      "status": "open",
+      "title": "Staged CI uses npm install --no-audit --no-fund without package-lock.json",
+      "detail": "Authoritative lockfile is bun.lock (OD-IR-08 / TC-GAP-03), preserved unchanged."
+    },
+    {
+      "id": "CG-GAP-05",
+      "severity": "medium",
+      "status": "open",
+      "title": "Shell NODE_ENV=development build diverges from production compile_applet dist/ hash",
+      "detail": "Running npm run build in a development shell produces a different client bundle than compile_applet (documented in F1.26)."
+    },
+    {
+      "id": "CG-GAP-06",
+      "severity": "medium",
+      "status": "open",
+      "title": "No remote advisory/SAST/SBOM CI jobs active",
+      "detail": "Inherits DV-GAP-01, SP-GAP-02, and SC-GAP-03."
+    },
+    {
+      "id": "CG-GAP-07",
+      "severity": "low",
+      "status": "open",
+      "title": "EGRS/PEQ quality-gate specifications remain unresolved",
+      "detail": "No EGRS or PEQ CI rules or requirements were invented."
+    }
+  ]
+}

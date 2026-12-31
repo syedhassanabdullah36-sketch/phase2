@@ -1,0 +1,505 @@
+{
+  "manifestVersion": "f1.30.v1",
+  "task": "F1.30 — F1 Integration, Hardening & Acceptance",
+  "acceptanceStatus": "ACCEPTED / PASS",
+  "canonicalOrchestrator": "scripts/run-f1-acceptance.mjs",
+  "canonicalCommand": "npm run f1:verify",
+  "scopeBoundary": {
+    "f1TasksCovered": 29,
+    "f2Started": false,
+    "businessModulesAdded": false,
+    "newDependenciesAdded": false,
+    "egrsPeqStatus": "unresolved_not_invented"
+  },
+  "repositoryEvidence": {
+    "verifyScriptCount": 29,
+    "cascadedValidatorCount": 25,
+    "standaloneValidatorCount": 3,
+    "prodDependencies": 9,
+    "devDependencies": 9,
+    "legacyTestFilesPinned": 23,
+    "sourceTreeDigestSha256": "ba0ceff71c6d3726f8f859e6b21e8542348cbb8f7acd711af2f6a099899b46ef",
+    "sourceTreeFileCount": 402,
+    "productionArtifactRootSha256": "68cbc209f360dfc774098684286bf013036bee113bcdd75325ae8685b6389d80",
+    "stagedWorkflowPath": ".github/workflows/governance-check.yml",
+    "stagedWorkflowSha256": "8b04cbeb062e371bcf1ff5f391588c58c4ae81de80864219414b9ef809e419cb"
+  },
+  "regressionBaselines": [
+    {
+      "id": "BL-01",
+      "path": "docs/architecture-boundary-policy.json",
+      "sha256": "98493ae707593aaf67f364fae9ca41884b0bf5e7fd8aef31fd3957bfe6cc72fa",
+      "owner": "F1.03",
+      "note": "Pins 4 known baseline boundary violations and 8 approved type-only exceptions."
+    },
+    {
+      "id": "BL-02",
+      "path": "docs/type-safety-policy.json",
+      "sha256": "eb3d0e7f64d113bf64e733f59fc9afde5ec1cda3884047a15b47a11ad7a4fde6",
+      "owner": "F1.14",
+      "maxDoubleAssertions": 667,
+      "note": "Pins F1.14 type-safety ratchet (maxDoubleAssertions=667, maxExplicitAny=0, maxAsAny=0)."
+    },
+    {
+      "id": "BL-03",
+      "path": "docs/code-standards-static-analysis-policy.json",
+      "sha256": "9620c31e69390f75e0219cfaa60628bd514af33c7d9a746b0e81a03106b6eadf",
+      "owner": "F1.15",
+      "maxLintSuppressions": 7,
+      "maxEmptyCatchBlocks": 4,
+      "note": "Pins F1.15 code-quality ratchet (suppressions=7, emptyCatch=4, filesOver1000Lines=158)."
+    },
+    {
+      "id": "BL-04",
+      "path": "docs/api-contract-snapshot.json",
+      "sha256": "b725f52d54f3bccb830faa52bcb998f3050b212bc3f1218a5e0bee869b63e4ae",
+      "owner": "F1.20",
+      "note": "Pins F1.20 API contract compatibility snapshot (20 contracts, 10 REST mounts)."
+    }
+  ],
+  "integrationDefects": [
+    {
+      "id": "INT-DEF-01",
+      "severity": "low",
+      "status": "resolved",
+      "title": "Stale cascade range in docs/toolchain-command-registry.json",
+      "resolution": "Updated two prose references from F1.06–F1.17 to F1.06–F1.29 and registered f1:verify (41 total commands, 29 verify:* preserved)."
+    },
+    {
+      "id": "INT-DEF-02",
+      "severity": "medium",
+      "status": "mitigated_preserved_predecessors",
+      "title": "Raw gap-ID prefix collision on CG-GAP-01..06 between F1.08 and F1.29",
+      "resolution": "Preserved both accepted predecessor files unmodified (F1.08 is referenced by baseline-pinned docs/type-safety-policy.json) and resolved collisions at the F1.30 registry level using globally unique <phase>:<id> canonical keys."
+    },
+    {
+      "id": "INT-DEF-03",
+      "severity": "low",
+      "status": "resolved",
+      "title": "No single canonical orchestrator command spanning all 29 validators and cross-policy checks",
+      "resolution": "Added zero-dependency scripts/run-f1-acceptance.mjs exposed as npm run f1:verify without modifying any accepted verify:* script."
+    }
+  ],
+  "unavailableInfrastructure": [
+    {
+      "capability": "REMOTE_GIT_REPO",
+      "outcome": "BLOCKED",
+      "reason": "NO_GIT_REPO mode (OD-IR-10); no authoritative .git remote."
+    },
+    {
+      "capability": "REMOTE_CI_GITHUB_ACTIONS",
+      "outcome": "BLOCKED",
+      "reason": "Staged workflow inactive without connected GitHub repository."
+    },
+    {
+      "capability": "BRANCH_PROTECTION_AND_PR_CHECKS",
+      "outcome": "BLOCKED",
+      "reason": "Requires hosting-level GitHub repository administration."
+    },
+    {
+      "capability": "LIVE_POSTGRESQL_AND_RLS",
+      "outcome": "BLOCKED",
+      "reason": "No live PostgreSQL instance or container DB available locally."
+    },
+    {
+      "capability": "BROWSER_AND_MOBILE_E2E",
+      "outcome": "NOT_APPLICABLE",
+      "reason": "Playwright/Cypress/Appium/Maestro not installed in this runtime."
+    },
+    {
+      "capability": "LIVE_CVE_ADVISORY_SCANNING",
+      "outcome": "BLOCKED",
+      "reason": "Offline workspace; advisory status UNKNOWN_OFFLINE_NOT_QUERIED."
+    },
+    {
+      "capability": "CRYPTOGRAPHIC_SIGNING_AND_ATTESTATION",
+      "outcome": "BLOCKED",
+      "reason": "No cosign/Sigstore/GPG keyring configured."
+    },
+    {
+      "capability": "EXTERNAL_OBSERVABILITY_STACK",
+      "outcome": "BLOCKED",
+      "reason": "No OpenTelemetry, Prometheus, Grafana, or centralized log sink."
+    },
+    {
+      "capability": "MUTATION_TESTING",
+      "outcome": "NOT_APPLICABLE",
+      "reason": "No mutation-testing tool (e.g. Stryker) installed."
+    },
+    {
+      "capability": "EGRS_PEQ_SPECIFICATIONS",
+      "outcome": "BLOCKED",
+      "reason": "Unresolved external specifications; nothing invented."
+    }
+  ],
+  "rawGapIdCollisions": [
+    {
+      "rawId": "CG-GAP-01",
+      "sources": [
+        "F1.08 (docs/api-contract-governance.json)",
+        "F1.29 (docs/ci-quality-gates-policy.json)"
+      ]
+    },
+    {
+      "rawId": "CG-GAP-02",
+      "sources": [
+        "F1.08 (docs/api-contract-governance.json)",
+        "F1.29 (docs/ci-quality-gates-policy.json)"
+      ]
+    },
+    {
+      "rawId": "CG-GAP-03",
+      "sources": [
+        "F1.08 (docs/api-contract-governance.json)",
+        "F1.29 (docs/ci-quality-gates-policy.json)"
+      ]
+    },
+    {
+      "rawId": "CG-GAP-04",
+      "sources": [
+        "F1.08 (docs/api-contract-governance.json)",
+        "F1.29 (docs/ci-quality-gates-policy.json)"
+      ]
+    },
+    {
+      "rawId": "CG-GAP-05",
+      "sources": [
+        "F1.08 (docs/api-contract-governance.json)",
+        "F1.29 (docs/ci-quality-gates-policy.json)"
+      ]
+    },
+    {
+      "rawId": "CG-GAP-06",
+      "sources": [
+        "F1.08 (docs/api-contract-governance.json)",
+        "F1.29 (docs/ci-quality-gates-policy.json)"
+      ]
+    }
+  ],
+  "gapSummary": {
+    "totalGaps": 145,
+    "uniqueCanonicalKeys": 145,
+    "rawCollisionCount": 6
+  },
+  "coverageMatrix": [
+    {
+      "id": "F1.01",
+      "title": "Repository & Workspace Foundation",
+      "command": "verify:workspace",
+      "validator": "scripts/verify-workspace.mjs",
+      "policy": null,
+      "testFile": "tests/workspaceFoundation.test.ts",
+      "report": "F1.01-REPOSITORY-AND-WORKSPACE-FOUNDATION-REPORT.md",
+      "integrationMode": "standalone",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.02",
+      "title": "Repository Governance & Access Control",
+      "command": "verify:governance",
+      "validator": "scripts/verify-governance.mjs",
+      "policy": null,
+      "testFile": "tests/repositoryGovernance.test.ts",
+      "report": "F1.02-REPOSITORY-GOVERNANCE-AND-ACCESS-CONTROL-REPORT.md",
+      "integrationMode": "standalone",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.03",
+      "title": "Architecture Boundary & Dependency Enforcement",
+      "command": "verify:architecture",
+      "validator": "scripts/verify-architecture.mjs",
+      "policy": "docs/architecture-boundary-policy.json",
+      "testFile": "tests/architectureBoundaries.test.ts",
+      "report": "F1.03-ARCHITECTURE-BOUNDARY-AND-DEPENDENCY-ENFORCEMENT-REPORT.md",
+      "integrationMode": "umbrella",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.04",
+      "title": "Module Ownership & Responsibility Contracts",
+      "command": "verify:ownership",
+      "validator": "scripts/verify-ownership.mjs",
+      "policy": "docs/module-ownership-registry.json",
+      "testFile": "tests/moduleOwnership.test.ts",
+      "report": "F1.04-MODULE-OWNERSHIP-AND-RESPONSIBILITY-CONTRACTS-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.05",
+      "title": "Engineering Standards & Change Governance",
+      "command": "verify:standards",
+      "validator": "scripts/verify-standards.mjs",
+      "policy": "docs/engineering-standards-policy.json",
+      "testFile": "tests/engineeringStandards.test.ts",
+      "report": "F1.05-ENGINEERING-STANDARDS-AND-CHANGE-GOVERNANCE-REPORT.md",
+      "integrationMode": "standalone",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.06",
+      "title": "Module Interaction & Dependency Architecture",
+      "command": "verify:interactions",
+      "validator": "scripts/verify-interactions.mjs",
+      "policy": "docs/module-interaction-contracts.json",
+      "testFile": "tests/moduleInteractions.test.ts",
+      "report": "F1.06-MODULE-INTERACTION-AND-DEPENDENCY-ARCHITECTURE-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.07",
+      "title": "Internal API Design Standards",
+      "command": "verify:internal-apis",
+      "validator": "scripts/verify-internal-apis.mjs",
+      "policy": "docs/internal-api-standards.json",
+      "testFile": "tests/internalApiStandards.test.ts",
+      "report": "F1.07-INTERNAL-API-DESIGN-STANDARDS-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.08",
+      "title": "API Contract & Schema Governance",
+      "command": "verify:contracts",
+      "validator": "scripts/verify-api-contracts.mjs",
+      "policy": "docs/api-contract-governance.json",
+      "testFile": "tests/apiContractGovernance.test.ts",
+      "report": "F1.08-API-CONTRACT-AND-SCHEMA-GOVERNANCE-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.09",
+      "title": "API Versioning & Compatibility",
+      "command": "verify:versioning",
+      "validator": "scripts/verify-api-versioning.mjs",
+      "policy": "docs/api-versioning-compatibility.json",
+      "testFile": "tests/apiVersioning.test.ts",
+      "report": "F1.09-API-VERSIONING-AND-COMPATIBILITY-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.10",
+      "title": "Synchronous Communication Standards",
+      "command": "verify:sync",
+      "validator": "scripts/verify-sync-communication.mjs",
+      "policy": "docs/sync-communication-standards.json",
+      "testFile": "tests/syncCommunication.test.ts",
+      "report": "F1.10-SYNCHRONOUS-COMMUNICATION-STANDARDS-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.11",
+      "title": "Asynchronous Events & Messaging Standards",
+      "command": "verify:events",
+      "validator": "scripts/verify-async-events.mjs",
+      "policy": "docs/async-events-standards.json",
+      "testFile": "tests/asyncEvents.test.ts",
+      "report": "F1.11-ASYNCHRONOUS-EVENTS-AND-MESSAGING-STANDARDS-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.12",
+      "title": "Cross-Module Transaction & Data Consistency",
+      "command": "verify:transactions",
+      "validator": "scripts/verify-transactions.mjs",
+      "policy": "docs/transaction-consistency-standards.json",
+      "testFile": "tests/transactions.test.ts",
+      "report": "F1.12-CROSS-MODULE-TRANSACTION-AND-DATA-CONSISTENCY-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.13",
+      "title": "Package & Dependency Governance",
+      "command": "verify:dependencies",
+      "validator": "scripts/verify-dependencies.mjs",
+      "policy": "docs/dependency-governance-policy.json",
+      "testFile": "tests/dependencies.test.ts",
+      "report": "F1.13-PACKAGE-AND-DEPENDENCY-GOVERNANCE-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.14",
+      "title": "TypeScript & Type Safety",
+      "command": "verify:types",
+      "validator": "scripts/verify-type-safety.mjs",
+      "policy": "docs/type-safety-policy.json",
+      "testFile": "tests/typeSafety.test.ts",
+      "report": "F1.14-TYPESCRIPT-AND-TYPE-SAFETY-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.15",
+      "title": "Code Standards & Static Analysis",
+      "command": "verify:quality",
+      "validator": "scripts/verify-code-standards.mjs",
+      "policy": "docs/code-standards-static-analysis-policy.json",
+      "testFile": "tests/codeStandards.test.ts",
+      "report": "F1.15-CODE-STANDARDS-AND-STATIC-ANALYSIS-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.16",
+      "title": "Secure Configuration & Environment",
+      "command": "verify:env",
+      "validator": "scripts/verify-env-config.mjs",
+      "policy": "docs/environment-config-policy.json",
+      "testFile": "tests/envConfig.test.ts",
+      "report": "F1.16-SECURE-CONFIGURATION-AND-ENVIRONMENT-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.17",
+      "title": "Standard Dev Commands & Toolchain",
+      "command": "verify:toolchain",
+      "validator": "scripts/verify-toolchain.mjs",
+      "policy": "docs/toolchain-command-registry.json",
+      "testFile": "tests/toolchain.test.ts",
+      "report": "F1.17-STANDARD-DEV-COMMANDS-AND-TOOLCHAIN-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.18",
+      "title": "Unit Testing Infrastructure",
+      "command": "verify:unit-testing",
+      "validator": "scripts/verify-unit-testing.mjs",
+      "policy": "docs/unit-testing-policy.json",
+      "testFile": "tests/unitTesting.test.ts",
+      "report": "F1.18-UNIT-TESTING-INFRASTRUCTURE-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.19",
+      "title": "Integration Testing Infrastructure",
+      "command": "verify:integration-testing",
+      "validator": "scripts/verify-integration-testing.mjs",
+      "policy": "docs/integration-testing-policy.json",
+      "testFile": "tests/integrationTesting.test.ts",
+      "report": "F1.19-INTEGRATION-TESTING-INFRASTRUCTURE-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.20",
+      "title": "API Contract Testing Infrastructure",
+      "command": "verify:contract-tests",
+      "validator": "scripts/verify-api-contract-testing.mjs",
+      "policy": "docs/api-contract-testing-policy.json",
+      "testFile": "tests/apiContractTesting.test.ts",
+      "report": "F1.20-API-CONTRACT-TESTING-INFRASTRUCTURE-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.21",
+      "title": "E2E & Critical Workflow Testing",
+      "command": "verify:e2e",
+      "validator": "scripts/verify-e2e-testing.mjs",
+      "policy": "docs/e2e-testing-policy.json",
+      "testFile": "tests/e2eTesting.test.ts",
+      "report": "F1.21-E2E-WORKFLOW-TESTING-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.22",
+      "title": "Regression & Negative Testing",
+      "command": "verify:regression",
+      "validator": "scripts/verify-regression-testing.mjs",
+      "policy": "docs/regression-negative-testing-policy.json",
+      "testFile": "tests/regressionNegativeTesting.test.ts",
+      "report": "F1.22-REGRESSION-NEGATIVE-TESTING-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.23",
+      "title": "Test Data & Test Isolation Governance",
+      "command": "verify:test-data",
+      "validator": "scripts/verify-test-data-isolation.mjs",
+      "policy": "docs/test-data-isolation-policy.json",
+      "testFile": "tests/testDataIsolation.test.ts",
+      "report": "F1.23-TEST-DATA-ISOLATION-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.24",
+      "title": "Secret & Sensitive Data Protection",
+      "command": "verify:secrets",
+      "validator": "scripts/verify-secret-protection.mjs",
+      "policy": "docs/secret-protection-policy.json",
+      "testFile": "tests/secretProtection.test.ts",
+      "report": "F1.24-SECRET-SENSITIVE-DATA-PROTECTION-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.25",
+      "title": "Dependency Vulnerability & License Controls",
+      "command": "verify:dep-security",
+      "validator": "scripts/verify-dependency-security.mjs",
+      "policy": "docs/dependency-security-license-policy.json",
+      "testFile": "tests/dependencySecurity.test.ts",
+      "report": "F1.25-DEPENDENCY-VULNERABILITY-LICENSE-CONTROLS-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.26",
+      "title": "SBOM, Build Provenance & Artifact Integrity",
+      "command": "verify:supply-chain",
+      "validator": "scripts/verify-supply-chain.mjs",
+      "policy": "docs/supply-chain-integrity-policy.json",
+      "testFile": "tests/supplyChain.test.ts",
+      "report": "F1.26-SBOM-PROVENANCE-ARTIFACT-INTEGRITY-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.27",
+      "title": "Error Handling & Failure Classification",
+      "command": "verify:error-handling",
+      "validator": "scripts/verify-error-handling.mjs",
+      "policy": "docs/error-handling-failure-policy.json",
+      "testFile": "tests/errorHandling.test.ts",
+      "report": "F1.27-ERROR-HANDLING-FAILURE-CLASSIFICATION-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.28",
+      "title": "Logging, Metrics & Distributed Tracing",
+      "command": "verify:observability",
+      "validator": "scripts/verify-observability.mjs",
+      "policy": "docs/observability-telemetry-policy.json",
+      "testFile": "tests/observability.test.ts",
+      "report": "F1.28-LOGGING-METRICS-TRACING-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    },
+    {
+      "id": "F1.29",
+      "title": "CI Quality Gates & Automated Verification",
+      "command": "verify:ci-gates",
+      "validator": "scripts/verify-ci-gates.mjs",
+      "policy": "docs/ci-quality-gates-policy.json",
+      "testFile": "tests/ciQualityGates.test.ts",
+      "report": "F1.29-CI-QUALITY-GATES-REPORT.md",
+      "integrationMode": "cascaded",
+      "predecessorStatus": "ACCEPTED / PASS (agent-reported)"
+    }
+  ]
+}

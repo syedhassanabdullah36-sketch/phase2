@@ -1,0 +1,360 @@
+{
+  "snapshotVersion": "f1.20.v1",
+  "derivedFrom": {
+    "contractGovernanceVersion": "f1.08.v1",
+    "versioningPolicyVersion": "f1.09.v1"
+  },
+  "restMounts": [
+    {
+      "mountPath": "/api/catalogue",
+      "urlVersioned": false,
+      "envelopeVersion": "v1"
+    },
+    {
+      "mountPath": "/api/cost-intelligence",
+      "urlVersioned": false,
+      "envelopeVersion": "v1"
+    },
+    {
+      "mountPath": "/api/distribution",
+      "urlVersioned": false,
+      "envelopeVersion": "v1"
+    },
+    {
+      "mountPath": "/api/health",
+      "urlVersioned": false,
+      "envelopeVersion": "v1"
+    },
+    {
+      "mountPath": "/api/intelligence",
+      "urlVersioned": false,
+      "envelopeVersion": "v1"
+    },
+    {
+      "mountPath": "/api/inventory",
+      "urlVersioned": false,
+      "envelopeVersion": "v1"
+    },
+    {
+      "mountPath": "/api/sales-command-centre",
+      "urlVersioned": false,
+      "envelopeVersion": "v1"
+    },
+    {
+      "mountPath": "/api/v1/<domain>",
+      "urlVersioned": true,
+      "envelopeVersion": "v1"
+    },
+    {
+      "mountPath": "/api/v1/foundation",
+      "urlVersioned": true,
+      "envelopeVersion": "v1"
+    },
+    {
+      "mountPath": "/api/warehouses",
+      "urlVersioned": false,
+      "envelopeVersion": "v1"
+    }
+  ],
+  "contracts": [
+    {
+      "id": "SC-01",
+      "schemaName": "ApiEnvelope",
+      "surface": "EXTERNAL_REST_API",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "sourceFile": "src/shared/api.ts",
+      "exportedSymbols": [
+        "ApiError",
+        "ApiErrorCode",
+        "ApiMeta",
+        "ApiResponse",
+        "ApiSuccess"
+      ],
+      "declaredVersion": "v1",
+      "minimumSupportedVersion": "v1",
+      "deprecationStatus": "ACTIVE"
+    },
+    {
+      "id": "SC-02",
+      "schemaName": "ApiPagination",
+      "surface": "EXTERNAL_REST_API",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "sourceFile": "src/shared/api.ts",
+      "exportedSymbols": [
+        "PaginatedResult",
+        "PaginationParams"
+      ],
+      "declaredVersion": "v1",
+      "minimumSupportedVersion": "v1",
+      "deprecationStatus": "ACTIVE"
+    },
+    {
+      "id": "SC-03",
+      "schemaName": "HealthCheckResponse",
+      "surface": "EXTERNAL_REST_API",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "sourceFile": "src/shared/api.ts",
+      "exportedSymbols": [
+        "HealthCheckResponse"
+      ],
+      "declaredVersion": "v1",
+      "minimumSupportedVersion": "v1",
+      "deprecationStatus": "ACTIVE"
+    },
+    {
+      "id": "SC-04",
+      "schemaName": "FoundationOverviewResponse",
+      "surface": "EXTERNAL_REST_API",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "sourceFile": "src/shared/api.ts",
+      "exportedSymbols": [
+        "FoundationOverviewResponse"
+      ],
+      "declaredVersion": "v1",
+      "minimumSupportedVersion": "v1",
+      "deprecationStatus": "ACTIVE"
+    },
+    {
+      "id": "SC-05",
+      "schemaName": "SecurityPrincipalAndTenantContext",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "sourceFile": "src/shared/security.ts",
+      "exportedSymbols": [
+        "AuthPrincipal",
+        "TenantContext"
+      ],
+      "declaredVersion": "UNVERSIONED_IN_PROCESS",
+      "minimumSupportedVersion": "UNVERSIONED_IN_PROCESS",
+      "deprecationStatus": "ACTIVE"
+    },
+    {
+      "id": "SC-06",
+      "schemaName": "DomainManifest",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "sourceFile": "src/shared/domains.ts",
+      "exportedSymbols": [
+        "DomainManifest"
+      ],
+      "declaredVersion": "UNVERSIONED_IN_PROCESS",
+      "minimumSupportedVersion": "UNVERSIONED_IN_PROCESS",
+      "deprecationStatus": "ACTIVE"
+    },
+    {
+      "id": "SC-07",
+      "schemaName": "RequestContext",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.server.middleware",
+      "sourceFile": "server/middleware/requestContext.ts",
+      "exportedSymbols": [
+        "RequestContext"
+      ],
+      "declaredVersion": "UNVERSIONED_IN_PROCESS",
+      "minimumSupportedVersion": "UNVERSIONED_IN_PROCESS",
+      "deprecationStatus": "ACTIVE"
+    },
+    {
+      "id": "SC-08",
+      "schemaName": "ProductCatalogueSchemas",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "sourceFile": "src/shared/catalogue.ts",
+      "exportedSymbols": [
+        "CatalogueErrorCode",
+        "ProductCreateInput",
+        "ProductRecord",
+        "ProductUpdateInput"
+      ],
+      "declaredVersion": "UNVERSIONED_IN_PROCESS",
+      "minimumSupportedVersion": "UNVERSIONED_IN_PROCESS",
+      "deprecationStatus": "ACTIVE"
+    },
+    {
+      "id": "SC-09",
+      "schemaName": "CatalogueTaxonomySchemas",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "sourceFile": "src/shared/catalogueTaxonomy.ts",
+      "exportedSymbols": [
+        "CategoryRecord",
+        "ExactRational",
+        "SerializedRational",
+        "TaxonomyErrorCode",
+        "UnitRecord"
+      ],
+      "declaredVersion": "UNVERSIONED_IN_PROCESS",
+      "minimumSupportedVersion": "UNVERSIONED_IN_PROCESS",
+      "deprecationStatus": "ACTIVE"
+    },
+    {
+      "id": "SC-10",
+      "schemaName": "InventoryLedgerSchemas",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "sourceFile": "src/shared/inventory.ts",
+      "exportedSymbols": [
+        "InventoryErrorCode",
+        "StockBalanceRecord",
+        "StockMovementType"
+      ],
+      "declaredVersion": "UNVERSIONED_IN_PROCESS",
+      "minimumSupportedVersion": "UNVERSIONED_IN_PROCESS",
+      "deprecationStatus": "ACTIVE"
+    },
+    {
+      "id": "SC-11",
+      "schemaName": "BatchInventorySchemas",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "sourceFile": "src/shared/batchInventory.ts",
+      "exportedSymbols": [
+        "BatchErrorCode",
+        "BatchEventType"
+      ],
+      "declaredVersion": "UNVERSIONED_IN_PROCESS",
+      "minimumSupportedVersion": "UNVERSIONED_IN_PROCESS",
+      "deprecationStatus": "ACTIVE"
+    },
+    {
+      "id": "SC-12",
+      "schemaName": "WarehouseRecord",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "sourceFile": "src/shared/warehouse.ts",
+      "exportedSymbols": [
+        "WarehouseRecord"
+      ],
+      "declaredVersion": "UNVERSIONED_IN_PROCESS",
+      "minimumSupportedVersion": "UNVERSIONED_IN_PROCESS",
+      "deprecationStatus": "ACTIVE"
+    },
+    {
+      "id": "SC-13",
+      "schemaName": "ReservationRecord",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "CONTRACT_ONLY",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "sourceFile": "src/shared/inventoryReservation.ts",
+      "exportedSymbols": [
+        "ReservationRecord"
+      ],
+      "declaredVersion": "UNVERSIONED_IN_PROCESS",
+      "minimumSupportedVersion": "UNVERSIONED_IN_PROCESS",
+      "deprecationStatus": "ACTIVE"
+    },
+    {
+      "id": "SC-14",
+      "schemaName": "SalesCommandCentreStatusPayload",
+      "surface": "EXTERNAL_REST_API",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.server.sales",
+      "sourceFile": "server/sales/salesCommandCentreRouter.ts",
+      "exportedSymbols": [
+        "SalesCommandCentreStatusPayload"
+      ],
+      "declaredVersion": "v1",
+      "minimumSupportedVersion": "v1",
+      "deprecationStatus": "ACTIVE"
+    },
+    {
+      "id": "SC-15",
+      "schemaName": "SalesCommandCentreReadModel",
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "implementationStatus": "CONTRACT_ONLY",
+      "ownerModuleId": "mod.server.sales",
+      "sourceFile": "server/sales/salesCommandCentre.ts",
+      "exportedSymbols": [
+        "SalesCommandCentreReadModel"
+      ],
+      "declaredVersion": "UNVERSIONED_IN_PROCESS",
+      "minimumSupportedVersion": "UNVERSIONED_IN_PROCESS",
+      "deprecationStatus": "ACTIVE"
+    },
+    {
+      "id": "SC-16",
+      "schemaName": "DomainEventEnvelope",
+      "surface": "ASYNCHRONOUS_EVENT_CONTRACT",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "sourceFile": "src/shared/events.ts",
+      "exportedSymbols": [
+        "DomainEventEnvelope",
+        "EventHandlerRegistration"
+      ],
+      "declaredVersion": "1",
+      "minimumSupportedVersion": "1",
+      "deprecationStatus": "ACTIVE"
+    },
+    {
+      "id": "SC-17",
+      "schemaName": "SyncEnvelope",
+      "surface": "ASYNCHRONOUS_EVENT_CONTRACT",
+      "implementationStatus": "CONTRACT_ONLY",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "sourceFile": "src/shared/events.ts",
+      "exportedSymbols": [
+        "SyncEnvelope"
+      ],
+      "declaredVersion": "1",
+      "minimumSupportedVersion": "1",
+      "deprecationStatus": "ACTIVE"
+    },
+    {
+      "id": "SC-18",
+      "schemaName": "DomainEventBusContract",
+      "surface": "ASYNCHRONOUS_EVENT_CONTRACT",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.server.events",
+      "sourceFile": "server/events/eventBus.ts",
+      "exportedSymbols": [
+        "DomainEventBus",
+        "PublishResult"
+      ],
+      "declaredVersion": "1",
+      "minimumSupportedVersion": "1",
+      "deprecationStatus": "ACTIVE"
+    },
+    {
+      "id": "SC-19",
+      "schemaName": "CatalogueDomainEvents",
+      "surface": "ASYNCHRONOUS_EVENT_CONTRACT",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "sourceFile": "src/shared/catalogue.ts",
+      "exportedSymbols": [
+        "CatalogueEventType",
+        "ProductAuditEventPayload"
+      ],
+      "declaredVersion": "1",
+      "minimumSupportedVersion": "1",
+      "deprecationStatus": "ACTIVE"
+    },
+    {
+      "id": "SC-20",
+      "schemaName": "InventoryDomainEvents",
+      "surface": "ASYNCHRONOUS_EVENT_CONTRACT",
+      "implementationStatus": "IMPLEMENTED",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "sourceFile": "src/shared/inventory.ts",
+      "exportedSymbols": [
+        "InventoryEventType"
+      ],
+      "declaredVersion": "1",
+      "minimumSupportedVersion": "1",
+      "deprecationStatus": "ACTIVE"
+    }
+  ]
+}

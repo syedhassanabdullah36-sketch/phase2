@@ -1,0 +1,399 @@
+{
+  "policyVersion": "f1.21.v1",
+  "task": "F1.21 — End-to-End & Critical Workflow Testing",
+  "authoritativeReferences": [
+    "package.json",
+    "server.ts",
+    "server/app.ts",
+    "src/App.tsx",
+    "scripts/run-all-tests.mjs",
+    "docs/module-ownership-registry.json",
+    "docs/api-contract-governance.json",
+    "docs/api-versioning-compatibility.json",
+    "docs/unit-testing-policy.json",
+    "docs/integration-testing-policy.json",
+    "docs/api-contract-testing-policy.json",
+    "docs/toolchain-command-registry.json"
+  ],
+  "classifications": [
+    {
+      "id": "UI_USER_JOURNEY",
+      "description": "User-facing screen and client-service journeys verified via SSR rendering and live-client HTTP harnesses while no browser E2E runner is installed."
+    },
+    {
+      "id": "API_DRIVEN_WORKFLOW",
+      "description": "Complete multi-step HTTP request/response workflows executed over ephemeral loopback ports against built dist/server.js or real createApiApp() routers."
+    },
+    {
+      "id": "CROSS_MODULE_BUSINESS_WORKFLOW",
+      "description": "End-to-end business workflows spanning multiple DISTROVA modules and domain engines using deterministic synthetic fixtures."
+    },
+    {
+      "id": "CRITICAL_FAILURE_RECOVERY_JOURNEY",
+      "description": "Fail-closed authentication, RBAC, tenant-isolation, malformed/oversized input, idempotency conflict, stale-projection recovery, and sanitized 500/501 boundary journeys."
+    }
+  ],
+  "executionFidelityLevels": [
+    {
+      "id": "REAL_BUILT_SERVER_HTTP_E2E",
+      "description": "Spawns the compiled dist/server.js production bundle under Node.js and executes live HTTP calls against http://127.0.0.1:<ephemeral-port>."
+    },
+    {
+      "id": "REAL_EXPRESS_APP_HTTP_WORKFLOW",
+      "description": "Binds real createApiApp() Express routers on an ephemeral loopback port and runs multi-step fetch() calls with in-memory repositories and injected test auth resolvers."
+    },
+    {
+      "id": "SSR_AND_CLIENT_HARNESS",
+      "description": "Renders React views server-side and/or invokes real TypeScript API client modules against loopback HTTP routers. NOT genuine browser DOM E2E."
+    },
+    {
+      "id": "IN_PROCESS_SIMULATED_WORKFLOW",
+      "description": "Executes real domain workflow engines and cross-module contracts in memory with synthetic fixtures. NOT browser, live HTTP, or PostgreSQL E2E."
+    },
+    {
+      "id": "BROWSER_E2E_UNAVAILABLE",
+      "description": "Genuine browser/mobile E2E tooling (Playwright, Cypress, Puppeteer, Selenium, Maestro) is not installed in this workspace."
+    }
+  ],
+  "requiredScenarioTypes": [
+    "SUCCESS",
+    "VALIDATION_ERROR",
+    "AUTHORIZATION_FAILURE",
+    "EMPTY_STATE",
+    "RECOVERY_BEHAVIOR"
+  ],
+  "toolingReality": {
+    "playwrightInstalled": false,
+    "cypressInstalled": false,
+    "puppeteerInstalled": false,
+    "seleniumInstalled": false,
+    "maestroInstalled": false,
+    "testingLibraryInstalled": false,
+    "browserBinaryVerified": false,
+    "e2eConfigFilesPresent": false,
+    "browserE2ECount": 0,
+    "mobileE2ECount": 0,
+    "honestyNote": "Zero browser or mobile E2E packages, configs, or binaries exist. All UI journeys currently run as SSR/client harnesses, and API workflows run against dist/server.js or createApiApp() on ephemeral 127.0.0.1 ports."
+  },
+  "isolationAndSafetyPolicy": {
+    "forbidProductionServices": true,
+    "forbidRealCustomerData": true,
+    "syntheticFixturesOnly": true,
+    "ephemeralLocalhostPortsOnly": true,
+    "requireCleanupInFinally": true,
+    "allowedLocalHosts": ["127.0.0.1", "localhost", "example.com", "example.invalid"],
+    "deterministicRunner": "scripts/run-all-tests.mjs",
+    "legacyScriptsTestFileCount": 23
+  },
+  "diagnosticEvidencePolicy": {
+    "screenshotsSupported": false,
+    "browserTracesSupported": false,
+    "videoCaptureSupported": false,
+    "supportedArtifacts": [
+      "node:test TAP execution output",
+      "HTTP status codes and sanitized ApiError JSON envelopes (requestId, code)",
+      "Child server stderr capture on subprocess boot failure (tests/startup.test.ts)",
+      "Structured validator JSON output (--json)"
+    ],
+    "secretRedactionRequired": true,
+    "prohibitedDiagnosticData": [
+      "authorization_headers_and_bearer_tokens",
+      "api_keys_and_credentials",
+      "real_customer_pii",
+      "raw_production_payloads"
+    ]
+  },
+  "unimplementedOrUntestableWorkflows": [
+    {
+      "id": "UW-01",
+      "workflow": "Real user login, OIDC/SSO, password reset, and browser session cookie flows",
+      "reason": "No live IdP or login UI is implemented; API routers fail closed with 401 until a verified principal resolver is wired (E2E-GAP-02)."
+    },
+    {
+      "id": "UW-02",
+      "workflow": "Browser click-through navigation, form interaction, visual regression, and mobile touch journeys",
+      "reason": "Playwright, Cypress, Puppeteer, Selenium, and Maestro are not installed (E2E-GAP-01, E2E-GAP-04)."
+    },
+    {
+      "id": "UW-03",
+      "workflow": "Durable PostgreSQL-backed customer/order/inventory persistence across server restarts",
+      "reason": "No PostgreSQL driver or test server is installed; repositories default to non-production in-memory stores (E2E-GAP-03)."
+    },
+    {
+      "id": "UW-04",
+      "workflow": "Live order-to-cash mutations and core-distribution order creation",
+      "reason": "Endpoints return HTTP 501 / remain CONTRACT_ONLY (SC-13, SC-15, SC-17; E2E-GAP-06)."
+    }
+  ],
+  "workflowRegistry": [
+    {
+      "id": "WF-01",
+      "title": "Production Server Boot, Health, Foundation & Fail-Closed Domain Boundary",
+      "classification": "API_DRIVEN_WORKFLOW",
+      "fidelity": "REAL_BUILT_SERVER_HTTP_E2E",
+      "isBrowserE2E": false,
+      "isRealHttpE2E": true,
+      "ownerModuleId": "mod.server.entry",
+      "contractIds": ["SC-01", "SC-03", "SC-04"],
+      "integrationRefs": ["F1.08", "F1.10", "F1.16", "F1.19"],
+      "scenarios": ["SUCCESS", "RECOVERY_BEHAVIOR"],
+      "testFiles": ["tests/startup.test.ts"]
+    },
+    {
+      "id": "WF-02",
+      "title": "Product Catalogue CRUD, Lifecycle, Idempotency & Tenant Isolation",
+      "classification": "API_DRIVEN_WORKFLOW",
+      "fidelity": "REAL_EXPRESS_APP_HTTP_WORKFLOW",
+      "isBrowserE2E": false,
+      "isRealHttpE2E": true,
+      "ownerModuleId": "mod.core-distribution.catalogue",
+      "contractIds": ["SC-01", "SC-02", "SC-07", "SC-08"],
+      "integrationRefs": ["F1.07", "F1.08", "F1.10", "F1.19", "F1.20"],
+      "scenarios": ["SUCCESS", "VALIDATION_ERROR", "AUTHORIZATION_FAILURE", "RECOVERY_BEHAVIOR"],
+      "testFiles": ["tests/catalogueApi.test.ts"]
+    },
+    {
+      "id": "WF-03",
+      "title": "Catalogue Taxonomy Lifecycle (Categories, Units, Packaging, Barcodes)",
+      "classification": "API_DRIVEN_WORKFLOW",
+      "fidelity": "REAL_EXPRESS_APP_HTTP_WORKFLOW",
+      "isBrowserE2E": false,
+      "isRealHttpE2E": true,
+      "ownerModuleId": "mod.core-distribution.catalogue",
+      "contractIds": ["SC-01", "SC-07", "SC-09"],
+      "integrationRefs": ["F1.07", "F1.08", "F1.10", "F1.19", "F1.20"],
+      "scenarios": ["SUCCESS", "VALIDATION_ERROR", "AUTHORIZATION_FAILURE", "RECOVERY_BEHAVIOR"],
+      "testFiles": ["tests/taxonomyApi.test.ts"]
+    },
+    {
+      "id": "WF-04",
+      "title": "Inventory Stock Ledger Posting, Reversal, Idempotency & Projection Sync",
+      "classification": "API_DRIVEN_WORKFLOW",
+      "fidelity": "REAL_EXPRESS_APP_HTTP_WORKFLOW",
+      "isBrowserE2E": false,
+      "isRealHttpE2E": true,
+      "ownerModuleId": "mod.core-distribution.inventory",
+      "contractIds": ["SC-01", "SC-02", "SC-07", "SC-10"],
+      "integrationRefs": ["F1.07", "F1.08", "F1.10", "F1.19", "F1.20"],
+      "scenarios": ["SUCCESS", "VALIDATION_ERROR", "AUTHORIZATION_FAILURE", "RECOVERY_BEHAVIOR"],
+      "testFiles": ["tests/inventoryApi.test.ts"]
+    },
+    {
+      "id": "WF-05",
+      "title": "Batch Inventory, FEFO Allocation, Expiry Evaluation & Reconciliation Recovery",
+      "classification": "API_DRIVEN_WORKFLOW",
+      "fidelity": "REAL_EXPRESS_APP_HTTP_WORKFLOW",
+      "isBrowserE2E": false,
+      "isRealHttpE2E": true,
+      "ownerModuleId": "mod.core-distribution.inventory",
+      "contractIds": ["SC-01", "SC-07", "SC-11"],
+      "integrationRefs": ["F1.07", "F1.08", "F1.10", "F1.19", "F1.20"],
+      "scenarios": ["SUCCESS", "VALIDATION_ERROR", "AUTHORIZATION_FAILURE", "RECOVERY_BEHAVIOR"],
+      "testFiles": ["tests/batchInventoryApi.test.ts"]
+    },
+    {
+      "id": "WF-06",
+      "title": "Warehouse Registry, Access Control, Non-Disclosing 404 & Availability Planning",
+      "classification": "API_DRIVEN_WORKFLOW",
+      "fidelity": "REAL_EXPRESS_APP_HTTP_WORKFLOW",
+      "isBrowserE2E": false,
+      "isRealHttpE2E": true,
+      "ownerModuleId": "mod.server.warehouse",
+      "contractIds": ["SC-01", "SC-07", "SC-12"],
+      "integrationRefs": ["F1.07", "F1.08", "F1.10", "F1.19", "F1.20"],
+      "scenarios": ["SUCCESS", "VALIDATION_ERROR", "AUTHORIZATION_FAILURE", "EMPTY_STATE", "RECOVERY_BEHAVIOR"],
+      "testFiles": ["tests/warehouseApi.test.ts"]
+    },
+    {
+      "id": "WF-07",
+      "title": "Secure Distribution Read/Reconciliation & Blocked Mutation Guardrails",
+      "classification": "API_DRIVEN_WORKFLOW",
+      "fidelity": "REAL_EXPRESS_APP_HTTP_WORKFLOW",
+      "isBrowserE2E": false,
+      "isRealHttpE2E": true,
+      "ownerModuleId": "mod.core-distribution.inventory",
+      "contractIds": ["SC-01", "SC-05", "SC-07"],
+      "integrationRefs": ["F1.07", "F1.08", "F1.10", "F1.19"],
+      "scenarios": ["SUCCESS", "VALIDATION_ERROR", "AUTHORIZATION_FAILURE", "RECOVERY_BEHAVIOR"],
+      "testFiles": ["tests/distributionSecurityApi.test.ts"]
+    },
+    {
+      "id": "WF-08",
+      "title": "Operational Intelligence Evaluation, Evidence Provenance & Read-Only Enforcement",
+      "classification": "API_DRIVEN_WORKFLOW",
+      "fidelity": "REAL_EXPRESS_APP_HTTP_WORKFLOW",
+      "isBrowserE2E": false,
+      "isRealHttpE2E": true,
+      "ownerModuleId": "mod.operational-intelligence.inventory-intelligence",
+      "contractIds": ["SC-01", "SC-05", "SC-07"],
+      "integrationRefs": ["F1.07", "F1.08", "F1.10", "F1.19"],
+      "scenarios": ["SUCCESS", "VALIDATION_ERROR", "AUTHORIZATION_FAILURE", "EMPTY_STATE", "RECOVERY_BEHAVIOR"],
+      "testFiles": ["tests/intelligenceSecurityApi.test.ts"]
+    },
+    {
+      "id": "WF-09",
+      "title": "Cost Intelligence Exact-Precision Evaluation, Tenant Spoof Rejection & Blocked Writes",
+      "classification": "API_DRIVEN_WORKFLOW",
+      "fidelity": "REAL_EXPRESS_APP_HTTP_WORKFLOW",
+      "isBrowserE2E": false,
+      "isRealHttpE2E": true,
+      "ownerModuleId": "mod.operational-intelligence.cost-intelligence",
+      "contractIds": ["SC-01", "SC-05", "SC-07"],
+      "integrationRefs": ["F1.07", "F1.08", "F1.10", "F1.19"],
+      "scenarios": ["SUCCESS", "VALIDATION_ERROR", "AUTHORIZATION_FAILURE", "EMPTY_STATE", "RECOVERY_BEHAVIOR"],
+      "testFiles": ["tests/costIntelligenceSecurityApi.test.ts"]
+    },
+    {
+      "id": "WF-10",
+      "title": "Sales Command Centre Auth, ORDER_READ Check, Stale Source & Read-Model Honesty",
+      "classification": "API_DRIVEN_WORKFLOW",
+      "fidelity": "REAL_EXPRESS_APP_HTTP_WORKFLOW",
+      "isBrowserE2E": false,
+      "isRealHttpE2E": true,
+      "ownerModuleId": "mod.server.sales",
+      "contractIds": ["SC-01", "SC-05", "SC-14"],
+      "integrationRefs": ["F1.08", "F1.19", "F1.20"],
+      "scenarios": ["SUCCESS", "VALIDATION_ERROR", "AUTHORIZATION_FAILURE", "EMPTY_STATE", "RECOVERY_BEHAVIOR"],
+      "testFiles": ["tests/salesCommandCentre.test.ts"]
+    },
+    {
+      "id": "WF-11",
+      "title": "Domain UI Client & SSR Journeys (Batch, Warehouse, Distribution, Intelligence, Cost)",
+      "classification": "UI_USER_JOURNEY",
+      "fidelity": "SSR_AND_CLIENT_HARNESS",
+      "isBrowserE2E": false,
+      "isRealHttpE2E": false,
+      "ownerModuleId": "mod.client.components",
+      "contractIds": ["SC-01", "SC-08", "SC-10", "SC-11", "SC-12"],
+      "integrationRefs": ["F1.08", "F1.20"],
+      "scenarios": ["SUCCESS", "VALIDATION_ERROR", "AUTHORIZATION_FAILURE", "EMPTY_STATE", "RECOVERY_BEHAVIOR"],
+      "testFiles": [
+        "tests/batchInventoryUi.test.ts",
+        "tests/warehouseUi.test.ts",
+        "tests/distributionUi.test.ts",
+        "tests/intelligenceUi.test.ts",
+        "tests/costIntelligenceUi.test.ts"
+      ]
+    },
+    {
+      "id": "WF-12",
+      "title": "Salesman & Field-Sales Commercial Workflow",
+      "classification": "CROSS_MODULE_BUSINESS_WORKFLOW",
+      "fidelity": "IN_PROCESS_SIMULATED_WORKFLOW",
+      "isBrowserE2E": false,
+      "isRealHttpE2E": false,
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "contractIds": ["SC-05", "SC-16"],
+      "integrationRefs": ["F1.06", "F1.11"],
+      "scenarios": ["SUCCESS", "VALIDATION_ERROR", "AUTHORIZATION_FAILURE"],
+      "testFiles": ["tests/salesmanWorkflow.test.ts"]
+    },
+    {
+      "id": "WF-13",
+      "title": "Delivery Planning, Dispatch & Execution Workflow",
+      "classification": "CROSS_MODULE_BUSINESS_WORKFLOW",
+      "fidelity": "IN_PROCESS_SIMULATED_WORKFLOW",
+      "isBrowserE2E": false,
+      "isRealHttpE2E": false,
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "contractIds": ["SC-05", "SC-16"],
+      "integrationRefs": ["F1.06", "F1.11", "F1.12"],
+      "scenarios": ["SUCCESS", "VALIDATION_ERROR", "RECOVERY_BEHAVIOR"],
+      "testFiles": ["tests/deliveryWorkflow.test.ts", "tests/deliveryWorkflowEngine.test.ts"]
+    },
+    {
+      "id": "WF-14",
+      "title": "Cross-Domain Distribution, Warehouse & P6 Integration Review",
+      "classification": "CROSS_MODULE_BUSINESS_WORKFLOW",
+      "fidelity": "IN_PROCESS_SIMULATED_WORKFLOW",
+      "isBrowserE2E": false,
+      "isRealHttpE2E": false,
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "contractIds": ["SC-05", "SC-12", "SC-16"],
+      "integrationRefs": ["F1.06", "F1.08", "F1.12", "F1.19"],
+      "scenarios": ["SUCCESS", "VALIDATION_ERROR", "RECOVERY_BEHAVIOR"],
+      "testFiles": ["tests/p6.20.integrationReview.test.ts", "tests/crossDomainIntegrationContracts.test.ts"]
+    },
+    {
+      "id": "WF-15",
+      "title": "Fail-Closed Auth, RBAC, Tenant Isolation & Sanitized Error Recovery",
+      "classification": "CRITICAL_FAILURE_RECOVERY_JOURNEY",
+      "fidelity": "REAL_EXPRESS_APP_HTTP_WORKFLOW",
+      "isBrowserE2E": false,
+      "isRealHttpE2E": true,
+      "ownerModuleId": "mod.server.middleware",
+      "contractIds": ["SC-01", "SC-05", "SC-07"],
+      "integrationRefs": ["F1.08", "F1.10", "F1.19"],
+      "scenarios": ["AUTHORIZATION_FAILURE", "VALIDATION_ERROR", "RECOVERY_BEHAVIOR"],
+      "testFiles": ["tests/taxonomyApi.test.ts", "tests/warehouseApi.test.ts", "tests/distributionSecurityApi.test.ts"]
+    },
+    {
+      "id": "WF-16",
+      "title": "Adversarial Reliability, Stale Projection Recovery & Concurrency Guardrails",
+      "classification": "CRITICAL_FAILURE_RECOVERY_JOURNEY",
+      "fidelity": "IN_PROCESS_SIMULATED_WORKFLOW",
+      "isBrowserE2E": false,
+      "isRealHttpE2E": false,
+      "ownerModuleId": "mod.control-reliability.boundary",
+      "contractIds": ["SC-05", "SC-10", "SC-11"],
+      "integrationRefs": ["F1.06", "F1.10", "F1.12", "F1.19"],
+      "scenarios": ["VALIDATION_ERROR", "EMPTY_STATE", "RECOVERY_BEHAVIOR"],
+      "testFiles": [
+        "tests/p3.10.10.adversarialIntegration.test.ts",
+        "tests/p6.19.reliabilitySecurityPerformance.test.ts",
+        "tests/p3913ReliabilityAudit.test.ts"
+      ]
+    }
+  ],
+  "unresolvedGaps": [
+    {
+      "id": "E2E-GAP-01",
+      "severity": "high",
+      "status": "open",
+      "title": "No browser E2E runner or Chromium binary installed",
+      "detail": "Playwright, Cypress, Puppeteer, and Selenium are not installed and no e2e configs/binaries exist. browserE2ECount remains 0."
+    },
+    {
+      "id": "E2E-GAP-02",
+      "severity": "high",
+      "status": "open",
+      "title": "No live authentication/IdP/session login flow implemented",
+      "detail": "Protected routes fail closed with HTTP 401 by default; workflow tests inject synthetic principal resolvers rather than logging in via a real IdP."
+    },
+    {
+      "id": "E2E-GAP-03",
+      "severity": "high",
+      "status": "open",
+      "title": "No live PostgreSQL persistence backing workflow tests",
+      "detail": "Loopback HTTP workflow suites run against non-production in-memory repositories; durable DB-backed E2E recovery remains pending (inherits IT-GAP-01/IT-GAP-02)."
+    },
+    {
+      "id": "E2E-GAP-04",
+      "severity": "medium",
+      "status": "open",
+      "title": "No mobile E2E tooling installed",
+      "detail": "Maestro, Detox, and Appium are absent; mobileE2ECount remains 0."
+    },
+    {
+      "id": "E2E-GAP-05",
+      "severity": "medium",
+      "status": "open",
+      "title": "Screenshot, browser trace, and video evidence are unsupported",
+      "detail": "Current diagnostics are limited to TAP logs, sanitized ApiError envelopes, child stderr, and validator JSON output."
+    },
+    {
+      "id": "E2E-GAP-06",
+      "severity": "medium",
+      "status": "open",
+      "title": "Order-to-cash and live sales/customer mutation journeys are unimplemented (501 / CONTRACT_ONLY)",
+      "detail": "SC-13, SC-15, and SC-17 remain CONTRACT_ONLY and /api/v1/core-distribution/orders returns HTTP 501."
+    },
+    {
+      "id": "E2E-GAP-07",
+      "severity": "low",
+      "status": "open",
+      "title": "No standalone test:e2e script; staged CI workflow remains inactive",
+      "detail": "Workflow suites run via npm run test:start, targeted npx tsx --test runs, or npm run test:all. .github/workflows/governance-check.yml remains inactive under NO_GIT_REPO (OD-IR-10)."
+    }
+  ]
+}

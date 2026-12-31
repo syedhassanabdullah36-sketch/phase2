@@ -1,0 +1,166 @@
+{
+  "policyVersion": "f1.18.v1",
+  "task": "F1.18 — Unit Testing Infrastructure",
+  "authoritativeReferences": [
+    "package.json",
+    "scripts/run-all-tests.mjs",
+    "docs/toolchain-command-registry.json",
+    "docs/code-standards-static-analysis-policy.json",
+    "docs/type-safety-policy.json",
+    ".github/workflows/governance-check.yml"
+  ],
+  "runnerAndTooling": {
+    "testFramework": "node:test",
+    "assertionLibrary": "node:assert/strict",
+    "executionRuntime": "tsx --test (Node.js v22.24.0, tsx 4.23.18)",
+    "discoveryRunner": "scripts/run-all-tests.mjs",
+    "discoveryCommand": "npm run test:all",
+    "vitestInstalled": false,
+    "jestInstalled": false,
+    "coverageCapability": {
+      "tool": "node:test built-in --experimental-test-coverage",
+      "verifiedCommand": "npx tsx --test --experimental-test-coverage tests/workspaceFoundation.test.ts",
+      "status": "experimental_available_probe_verified",
+      "probeFile": "tests/workspaceFoundation.test.ts",
+      "probeNote": "Verified empirically on Node v22.24.0; emits line/branch/function percentages and uncovered lines without extra dependencies. Not yet enabled as a repo-wide threshold gate."
+    },
+    "mutationTestingCapability": {
+      "toolInstalled": false,
+      "mutationResistanceClaimed": false,
+      "note": "No mutation-testing tool (e.g., Stryker) is installed; mutation resistance must not be claimed without execution evidence."
+    }
+  },
+  "unitTestingScope": [
+    {
+      "id": "PURE_FUNCTIONS",
+      "description": "Deterministic transformations, formatters, normalizers, parsers, and helper utilities with zero side effects."
+    },
+    {
+      "id": "VALIDATORS_AND_EVALUATORS",
+      "description": "Policy validators, schema checks, governance scripts, and rule evaluators verifying valid and invalid inputs."
+    },
+    {
+      "id": "DOMAIN_RULES",
+      "description": "Core business invariants, authorization guards, authority-mode checks, and module contract rules."
+    },
+    {
+      "id": "CALCULATIONS",
+      "description": "Pricing, credit, FEFO allocation, expiry, inventory projection, and rounding/boundary calculations."
+    },
+    {
+      "id": "STATE_TRANSITIONS",
+      "description": "Order, batch, relationship, offline-sync, and lifecycle state-machine transitions including forbidden jumps."
+    },
+    {
+      "id": "ERROR_AND_EDGE_CASES",
+      "description": "Explicit error classification, fail-fast throws, empty inputs, null/undefined handling, and malformed payloads."
+    }
+  ],
+  "testStructureAndConventions": {
+    "testDirectory": "tests",
+    "filenamePattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*\\.test\\.ts$",
+    "requiredTestFrameworkImport": "node:test",
+    "requiredAssertionImportPattern": "node:assert(?:/strict)?",
+    "preferredAssertionImport": "node:assert/strict",
+    "disallowNonTestFilesInTestsDir": true,
+    "pattern": "Arrange / Act / Assert with descriptive subtest names and zero empty test files."
+  },
+  "requiredScenarioMatrix": [
+    {
+      "id": "POSITIVE",
+      "description": "Valid representative inputs produce exact expected outputs or state transitions."
+    },
+    {
+      "id": "NEGATIVE",
+      "description": "Unauthorized, conflicting, or rule-violating inputs fail closed with expected error classifications."
+    },
+    {
+      "id": "BOUNDARY",
+      "description": "Minimum, maximum, zero, empty collection, and off-by-one boundary values behave deterministically."
+    },
+    {
+      "id": "NULL_UNDEFINED",
+      "description": "Missing optional fields, null values, and undefined arguments are handled strictly without silent coercion."
+    },
+    {
+      "id": "MALFORMED_INPUT",
+      "description": "Invalid JSON, wrong types, missing required keys, and corrupted payloads are rejected cleanly."
+    }
+  ],
+  "isolationAndDeterminismRules": {
+    "forbidTestOnly": true,
+    "forbidTestSkip": true,
+    "forbidTestTodo": true,
+    "forbidMathRandomCalls": true,
+    "forbidExternalNetworkCalls": true,
+    "allowedLocalHosts": ["127.0.0.1", "localhost", "example.com", "example.invalid"],
+    "independentOfExecutionOrder": true,
+    "deterministicSortOrder": "ASCII/UTF-16 code unit order (scripts/run-all-tests.mjs)",
+    "tempFixturePolicy": "Use os.tmpdir() via fs.mkdtempSync and remove in finally blocks; never mutate repository files."
+  },
+  "mockStubFixturePolicy": {
+    "preferRealImplementations": true,
+    "forbidMockingUnitUnderTest": true,
+    "forbidSilentFallbackStubs": true,
+    "syntheticFixturesOnly": true,
+    "noRealSecretsInFixtures": true
+  },
+  "coverageAndMutationPolicy": {
+    "repoWideCoverageBaselineMeasured": false,
+    "coverageThresholdEnforced": false,
+    "coverageRatchetRule": "Once a repo-wide Node --experimental-test-coverage baseline is recorded in CI, line/branch coverage must not regress below baseline.",
+    "mutationTestingToolInstalled": false,
+    "mutationResistanceClaimed": false
+  },
+  "discoveryAndRatchets": {
+    "legacyScriptsTestFileCount": 23,
+    "minimumTestFileCount": 234,
+    "observedBaseline": {
+      "testFileCount": 234,
+      "nodeTestImportCount": 234,
+      "assertStrictImportCount": 234,
+      "onlyCount": 0,
+      "skipCount": 0,
+      "todoCount": 0,
+      "mathRandomCallCount": 0,
+      "externalNetworkCallCount": 0
+    }
+  },
+  "unresolvedGaps": [
+    {
+      "id": "UT-GAP-01",
+      "severity": "low",
+      "status": "open",
+      "title": "Vitest and Jest are not installed",
+      "detail": "Unit testing uses Node.js built-in node:test and node:assert/strict executed via tsx --test with zero added dependencies."
+    },
+    {
+      "id": "UT-GAP-02",
+      "severity": "medium",
+      "status": "open",
+      "title": "No repo-wide coverage baseline or CI coverage threshold gate yet",
+      "detail": "Node 22 --experimental-test-coverage was empirically verified on a single file probe (tests/workspaceFoundation.test.ts), but remains experimental and is not yet enforced across all 234+ test files."
+    },
+    {
+      "id": "UT-GAP-03",
+      "severity": "medium",
+      "status": "open",
+      "title": "No mutation-testing engine installed",
+      "detail": "No tool such as Stryker is installed or executed. Mutation resistance is explicitly NOT claimed."
+    },
+    {
+      "id": "UT-GAP-04",
+      "severity": "low",
+      "status": "open",
+      "title": "scripts.test covers 23 pinned legacy files (OBS-P3713-02)",
+      "detail": "Full repository unit-test discovery relies on npm run test:all (scripts/run-all-tests.mjs)."
+    },
+    {
+      "id": "UT-GAP-05",
+      "severity": "medium",
+      "status": "open",
+      "title": "Staged CI workflow inactive and runs only 6 foundation test files directly",
+      "detail": ".github/workflows/governance-check.yml remains staged/inactive under NO_GIT_REPO (OD-IR-10) and has not yet been updated to invoke verify:unit-testing or npm run test:all."
+    }
+  ]
+}

@@ -1,0 +1,335 @@
+{
+  "policyVersion": "f1.22.v1",
+  "task": "F1.22 — Regression & Negative Testing",
+  "authoritativeReferences": [
+    "package.json",
+    "docs/architecture-boundary-policy.json",
+    "docs/type-safety-policy.json",
+    "docs/code-standards-static-analysis-policy.json",
+    "docs/api-contract-governance.json",
+    "docs/api-contract-snapshot.json",
+    "docs/api-versioning-compatibility.json",
+    "docs/unit-testing-policy.json",
+    "docs/integration-testing-policy.json",
+    "docs/api-contract-testing-policy.json",
+    "docs/e2e-testing-policy.json",
+    "docs/toolchain-command-registry.json"
+  ],
+  "regressionClassifications": [
+    {
+      "id": "UNIT_REGRESSION",
+      "description": "Protects pure functions, validators, calculators, state transitions, and known edge-case fixes from behavioral drift."
+    },
+    {
+      "id": "INTEGRATION_REGRESSION",
+      "description": "Protects cross-module interactions, in-process service boundaries, adapters, and reconciliation rules."
+    },
+    {
+      "id": "API_CONTRACT_REGRESSION",
+      "description": "Protects F1.08/F1.09 request/response schemas, error envelopes, version metadata, and committed snapshot compatibility."
+    },
+    {
+      "id": "E2E_WORKFLOW_REGRESSION",
+      "description": "Protects executable built-server HTTP journeys, Express loopback API workflows, and SSR/client harnesses."
+    },
+    {
+      "id": "ARCHITECTURE_GOVERNANCE_REGRESSION",
+      "description": "Protects F1.01-F1.21 dependency boundaries, ownership registries, type-safety ceilings, quality ratchets, env validation, and toolchain integrity."
+    }
+  ],
+  "negativeTestClassifications": [
+    {
+      "id": "INVALID_MALFORMED_INPUT",
+      "description": "Rejects malformed JSON, wrong types, prototype-pollution keys, invalid IDs, and schema-violating payloads with sanitized 4xx errors."
+    },
+    {
+      "id": "BOUNDARY_MISSING_VALUE",
+      "description": "Verifies exact boundary sizes, empty/null/undefined inputs, oversized payloads (413), missing required keys, and pagination clamping."
+    },
+    {
+      "id": "UNAUTHORIZED_FORBIDDEN_OPERATION",
+      "description": "Verifies fail-closed 401 unauthenticated responses, RBAC 403 denials, AI actor blocks, and cross-tenant spoofing rejections."
+    },
+    {
+      "id": "DUPLICATE_REPEATED_OPERATION",
+      "description": "Verifies idempotent replay behavior, conflicting Idempotency-Key rejection (409), and duplicate evidence/event suppression."
+    },
+    {
+      "id": "INVALID_STATE_TRANSITION",
+      "description": "Rejects illegal lifecycle changes, immutable-field edits, stale optimistic versions (409), and unratified transitions."
+    },
+    {
+      "id": "FAILURE_TIMEOUT_PARTIAL_FAILURE",
+      "description": "Verifies sanitized 500 errors, honest 501 unavailable boundaries, startup health timeouts, and non-masking projection/sync faults."
+    }
+  ],
+  "honestyReality": {
+    "mutationTestingInstalled": false,
+    "defectDetectionRateClaimed": false,
+    "testQuantityTreatedAsQuality": false,
+    "honestyNote": "No mutation-testing tool (e.g., Stryker) is installed. Mutation resistance and quantitative defect-detection rates are NOT claimed. Test counts are tracked for reconciliation only, never as proof of defect-catching quality."
+  },
+  "negativeTestQualityRules": [
+    {
+      "id": "ASSERT_EXACT_ERROR_CODE_OR_STATUS",
+      "description": "Negative tests must assert the exact HTTP status, error code, or typed error reason rather than generic truthy failure."
+    },
+    {
+      "id": "NO_EMPTY_ASSERTIONS_OR_SWALLOWED_ERRORS",
+      "description": "Tests must use node:assert/strict and must not contain .only/.skip/.todo markers or silently swallowed catch blocks."
+    },
+    {
+      "id": "NO_WEAK_PASS_FOR_WRONG_REASON",
+      "description": "Negative tests must target real mounted routes/inputs so a 404 or setup crash cannot masquerade as 401/403/400 validation."
+    },
+    {
+      "id": "FROZEN_BASELINE_NO_SILENT_UPDATE",
+      "description": "SHA-256 pinned baselines and ratchet ceilings may never be auto-regenerated or silently loosened to make failing checks pass."
+    },
+    {
+      "id": "DETERMINISTIC_CLEANUP_AND_NO_PROD_CALLS",
+      "description": "Reuses F1.18-F1.21 synthetic fixtures, ephemeral 127.0.0.1 ports, finally-block teardown, and zero production service calls."
+    }
+  ],
+  "baselineUpdateGovernance": {
+    "allowSilentRegeneration": false,
+    "allowAutoWeakening": false,
+    "requiresExplicitApproval": true,
+    "requiresAuditReason": true,
+    "requiresRevalidationOfAllVerifyScripts": true,
+    "governedBaselines": [
+      {
+        "id": "BL-01",
+        "path": "docs/architecture-boundary-policy.json",
+        "sha256": "98493ae707593aaf67f364fae9ca41884b0bf5e7fd8aef31fd3957bfe6cc72fa",
+        "owner": "F1.03",
+        "note": "Pins 4 known baseline boundary violations and 8 approved type-only exceptions."
+      },
+      {
+        "id": "BL-02",
+        "path": "docs/type-safety-policy.json",
+        "sha256": "eb3d0e7f64d113bf64e733f59fc9afde5ec1cda3884047a15b47a11ad7a4fde6",
+        "owner": "F1.14",
+        "maxDoubleAssertions": 667,
+        "note": "Pins F1.14 type-safety ratchet (maxDoubleAssertions=667, maxExplicitAny=0, maxAsAny=0)."
+      },
+      {
+        "id": "BL-03",
+        "path": "docs/code-standards-static-analysis-policy.json",
+        "sha256": "9620c31e69390f75e0219cfaa60628bd514af33c7d9a746b0e81a03106b6eadf",
+        "owner": "F1.15",
+        "maxLintSuppressions": 7,
+        "maxEmptyCatchBlocks": 4,
+        "note": "Pins F1.15 code-quality ratchet (suppressions=7, emptyCatch=4, filesOver1000Lines=158)."
+      },
+      {
+        "id": "BL-04",
+        "path": "docs/api-contract-snapshot.json",
+        "sha256": "b725f52d54f3bccb830faa52bcb998f3050b212bc3f1218a5e0bee869b63e4ae",
+        "owner": "F1.20",
+        "note": "Pins F1.20 API contract compatibility snapshot (20 contracts, 10 REST mounts)."
+      }
+    ]
+  },
+  "regressionRegistry": [
+    {
+      "id": "RN-01",
+      "title": "Architecture boundary, ownership, and F1.01-F1.21 governance ratchet regression",
+      "regressionClass": "ARCHITECTURE_GOVERNANCE_REGRESSION",
+      "negativeClasses": ["INVALID_MALFORMED_INPUT", "BOUNDARY_MISSING_VALUE"],
+      "acceptanceRefs": ["F1.03", "F1.04", "F1.14", "F1.15", "F1.22"],
+      "contractIds": ["SC-06"],
+      "workflowIds": [],
+      "testFiles": ["tests/regressionNegativeTesting.test.ts", "tests/e2eTesting.test.ts"]
+    },
+    {
+      "id": "RN-02",
+      "title": "Environment config validation and missing/invalid variable rejection",
+      "regressionClass": "ARCHITECTURE_GOVERNANCE_REGRESSION",
+      "negativeClasses": ["INVALID_MALFORMED_INPUT", "BOUNDARY_MISSING_VALUE", "FAILURE_TIMEOUT_PARTIAL_FAILURE"],
+      "acceptanceRefs": ["F1.16", "F1.17"],
+      "contractIds": ["SC-03"],
+      "workflowIds": ["WF-01"],
+      "testFiles": ["tests/envConfig.test.ts", "tests/toolchain.test.ts"]
+    },
+    {
+      "id": "RN-03",
+      "title": "API contract compatibility snapshot and breaking-drift rejection",
+      "regressionClass": "API_CONTRACT_REGRESSION",
+      "negativeClasses": ["INVALID_MALFORMED_INPUT", "INVALID_STATE_TRANSITION"],
+      "acceptanceRefs": ["F1.08", "F1.09", "F1.20"],
+      "contractIds": ["SC-01", "SC-02"],
+      "workflowIds": ["WF-01"],
+      "testFiles": ["tests/apiContractTesting.test.ts"]
+    },
+    {
+      "id": "RN-04",
+      "title": "Express global error handling, malformed JSON (400), oversized body (413), and 404/501 envelopes",
+      "regressionClass": "API_CONTRACT_REGRESSION",
+      "negativeClasses": ["INVALID_MALFORMED_INPUT", "BOUNDARY_MISSING_VALUE", "UNAUTHORIZED_FORBIDDEN_OPERATION", "FAILURE_TIMEOUT_PARTIAL_FAILURE"],
+      "acceptanceRefs": ["F1.08", "F1.10", "F1.22"],
+      "contractIds": ["SC-01", "SC-03", "SC-07"],
+      "workflowIds": ["WF-01", "WF-15"],
+      "testFiles": ["tests/regressionNegativeTesting.test.ts", "tests/startup.test.ts"]
+    },
+    {
+      "id": "RN-05",
+      "title": "Catalogue API CRUD, idempotency conflict (409), lifecycle, and tenant-isolation negatives",
+      "regressionClass": "E2E_WORKFLOW_REGRESSION",
+      "negativeClasses": ["INVALID_MALFORMED_INPUT", "UNAUTHORIZED_FORBIDDEN_OPERATION", "DUPLICATE_REPEATED_OPERATION", "INVALID_STATE_TRANSITION"],
+      "acceptanceRefs": ["F1.08", "F1.10", "F1.21"],
+      "contractIds": ["SC-01", "SC-02", "SC-08"],
+      "workflowIds": ["WF-02"],
+      "testFiles": ["tests/catalogueApi.test.ts"]
+    },
+    {
+      "id": "RN-06",
+      "title": "Taxonomy API RBAC, AI denial, tenant tampering, and sanitized 500 recovery",
+      "regressionClass": "E2E_WORKFLOW_REGRESSION",
+      "negativeClasses": ["INVALID_MALFORMED_INPUT", "UNAUTHORIZED_FORBIDDEN_OPERATION", "FAILURE_TIMEOUT_PARTIAL_FAILURE"],
+      "acceptanceRefs": ["F1.08", "F1.21"],
+      "contractIds": ["SC-01", "SC-09"],
+      "workflowIds": ["WF-03", "WF-15"],
+      "testFiles": ["tests/taxonomyApi.test.ts"]
+    },
+    {
+      "id": "RN-07",
+      "title": "Inventory ledger reversal, idempotency replay/conflict, malformed DTO, and sync fault visibility",
+      "regressionClass": "E2E_WORKFLOW_REGRESSION",
+      "negativeClasses": ["INVALID_MALFORMED_INPUT", "UNAUTHORIZED_FORBIDDEN_OPERATION", "DUPLICATE_REPEATED_OPERATION", "FAILURE_TIMEOUT_PARTIAL_FAILURE"],
+      "acceptanceRefs": ["F1.10", "F1.12", "F1.21"],
+      "contractIds": ["SC-01", "SC-10"],
+      "workflowIds": ["WF-04"],
+      "testFiles": ["tests/inventoryApi.test.ts"]
+    },
+    {
+      "id": "RN-08",
+      "title": "Batch inventory unprojected-batch reproduction, non-masking recovery, and reconciliation",
+      "regressionClass": "E2E_WORKFLOW_REGRESSION",
+      "negativeClasses": ["INVALID_MALFORMED_INPUT", "UNAUTHORIZED_FORBIDDEN_OPERATION", "DUPLICATE_REPEATED_OPERATION", "FAILURE_TIMEOUT_PARTIAL_FAILURE"],
+      "acceptanceRefs": ["F1.12", "F1.19", "F1.21"],
+      "contractIds": ["SC-01", "SC-11"],
+      "workflowIds": ["WF-05"],
+      "testFiles": ["tests/batchInventoryApi.test.ts"]
+    },
+    {
+      "id": "RN-09",
+      "title": "Warehouse API malformed principal, cross-tenant denial, and non-disclosing 404 enumeration",
+      "regressionClass": "E2E_WORKFLOW_REGRESSION",
+      "negativeClasses": ["INVALID_MALFORMED_INPUT", "UNAUTHORIZED_FORBIDDEN_OPERATION", "DUPLICATE_REPEATED_OPERATION"],
+      "acceptanceRefs": ["F1.08", "F1.21"],
+      "contractIds": ["SC-01", "SC-12"],
+      "workflowIds": ["WF-06", "WF-15"],
+      "testFiles": ["tests/warehouseApi.test.ts"]
+    },
+    {
+      "id": "RN-10",
+      "title": "Distribution, Intelligence, and Cost Intelligence security threat suites (401/403/405/413/501)",
+      "regressionClass": "INTEGRATION_REGRESSION",
+      "negativeClasses": ["INVALID_MALFORMED_INPUT", "BOUNDARY_MISSING_VALUE", "UNAUTHORIZED_FORBIDDEN_OPERATION", "DUPLICATE_REPEATED_OPERATION", "INVALID_STATE_TRANSITION", "FAILURE_TIMEOUT_PARTIAL_FAILURE"],
+      "acceptanceRefs": ["F1.07", "F1.08", "F1.19", "F1.21"],
+      "contractIds": ["SC-01", "SC-05", "SC-07"],
+      "workflowIds": ["WF-07", "WF-08", "WF-09"],
+      "testFiles": ["tests/distributionSecurityApi.test.ts", "tests/intelligenceSecurityApi.test.ts", "tests/costIntelligenceSecurityApi.test.ts"]
+    },
+    {
+      "id": "RN-11",
+      "title": "Diagnostic collection exact boundaries, deterministic repeatability, and locale fallback",
+      "regressionClass": "UNIT_REGRESSION",
+      "negativeClasses": ["BOUNDARY_MISSING_VALUE", "INVALID_MALFORMED_INPUT"],
+      "acceptanceRefs": ["F1.18"],
+      "contractIds": ["SC-05"],
+      "workflowIds": [],
+      "testFiles": ["tests/p3.10.11.reliabilityRegression.test.ts"]
+    },
+    {
+      "id": "RN-12",
+      "title": "Cross-domain adversarial integration, party reliability, and warehouse reliability foundation",
+      "regressionClass": "INTEGRATION_REGRESSION",
+      "negativeClasses": ["INVALID_MALFORMED_INPUT", "BOUNDARY_MISSING_VALUE", "DUPLICATE_REPEATED_OPERATION", "INVALID_STATE_TRANSITION", "FAILURE_TIMEOUT_PARTIAL_FAILURE"],
+      "acceptanceRefs": ["F1.06", "F1.12", "F1.19"],
+      "contractIds": ["SC-05", "SC-12"],
+      "workflowIds": ["WF-14", "WF-16"],
+      "testFiles": ["tests/p3.10.10.adversarialIntegration.test.ts", "tests/p5AdversarialReliability.test.ts", "tests/warehouseReliabilityFoundation.test.ts"]
+    },
+    {
+      "id": "RN-13",
+      "title": "Tenant authorization boundary and security-tenant isolation negative contracts",
+      "regressionClass": "UNIT_REGRESSION",
+      "negativeClasses": ["UNAUTHORIZED_FORBIDDEN_OPERATION", "INVALID_MALFORMED_INPUT"],
+      "acceptanceRefs": ["F1.07", "F1.18"],
+      "contractIds": ["SC-05"],
+      "workflowIds": ["WF-15"],
+      "testFiles": ["tests/tenantAuthorizationBoundaryAssessment.test.ts", "tests/securityTenantIsolationContracts.test.ts"]
+    },
+    {
+      "id": "RN-14",
+      "title": "Async event bus idempotency/failure limits and delivery workflow invariants",
+      "regressionClass": "INTEGRATION_REGRESSION",
+      "negativeClasses": ["DUPLICATE_REPEATED_OPERATION", "INVALID_STATE_TRANSITION", "FAILURE_TIMEOUT_PARTIAL_FAILURE"],
+      "acceptanceRefs": ["F1.11", "F1.12", "F1.19"],
+      "contractIds": ["SC-16", "SC-18"],
+      "workflowIds": ["WF-13"],
+      "testFiles": ["tests/asyncEvents.test.ts", "tests/deliveryWorkflowInvariants.test.ts"]
+    }
+  ],
+  "verifiedProtections": [
+    "SHA-256 baseline pinning and anti-weakening checks across F1.03, F1.14, F1.15, and F1.20 baseline files.",
+    "Fail-closed 401/403/404/405/413/501 Express boundary behavior and sanitized malformed-JSON 400 recovery.",
+    "API contract snapshot compatibility drift detection (NON_BREAKING, CONDITIONALLY_BREAKING, BREAKING).",
+    "In-memory idempotency replay/conflict (409) and stale-version rejection in catalogue, inventory, batch, and warehouse APIs.",
+    "Exact boundary-size, determinism, and unsupported-locale fallback regression checks.",
+    "Positive and negative validator coverage for F1.16-F1.22 governance tools."
+  ],
+  "documentedUntestedRisks": [
+    "Mutation-testing score and quantitative defect-detection rate (no Stryker or mutation runner installed).",
+    "PostgreSQL SQL constraint violations, deadlock retries, ACID rollback failures, and RLS denials.",
+    "Browser DOM error boundaries, offline tab crash recovery, and mobile network drop behavior.",
+    "Durable message broker timeout, retry storm, and dead-letter queue failure recovery.",
+    "Live IdP JWT expiration, key rotation, revocation, and distributed rate limiting."
+  ],
+  "unresolvedGaps": [
+    {
+      "id": "RN-GAP-01",
+      "severity": "medium",
+      "status": "open",
+      "title": "No mutation-testing framework installed",
+      "detail": "Mutation resistance and defect-detection rates are NOT claimed without executed mutation-testing evidence."
+    },
+    {
+      "id": "RN-GAP-02",
+      "severity": "high",
+      "status": "open",
+      "title": "No live PostgreSQL negative tests (constraints, deadlocks, rollback, RLS)",
+      "detail": "Repositories remain in-memory non-production stores (inherits IT-GAP-01, IT-GAP-02, E2E-GAP-03)."
+    },
+    {
+      "id": "RN-GAP-03",
+      "severity": "medium",
+      "status": "open",
+      "title": "No browser-level negative UI journey tests",
+      "detail": "Playwright/Cypress/Chromium are absent; UI negative states are tested via SSR/client harnesses (inherits E2E-GAP-01)."
+    },
+    {
+      "id": "RN-GAP-04",
+      "severity": "medium",
+      "status": "open",
+      "title": "No durable broker/outbox timeout, retry-storm, or DLQ negative tests",
+      "detail": "Event bus is in-process memory only (capped at 5000 idempotency keys; inherits IT-GAP-03)."
+    },
+    {
+      "id": "RN-GAP-05",
+      "severity": "medium",
+      "status": "open",
+      "title": "No live IdP token-expiry, revocation, or brute-force rate-limit negative tests",
+      "detail": "Protected endpoints fail closed 401 by default; live IdP integration is absent (inherits E2E-GAP-02)."
+    },
+    {
+      "id": "RN-GAP-06",
+      "severity": "low",
+      "status": "open",
+      "title": "No standalone test:regression npm script; staged CI workflow inactive",
+      "detail": "Regression suites execute via npm run verify:regression, targeted npx tsx --test runs, or npm run test:all. .github/workflows/governance-check.yml remains inactive under NO_GIT_REPO (OD-IR-10)."
+    }
+  ]
+}

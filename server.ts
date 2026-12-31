@@ -9,11 +9,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import { loadServerEnv } from './server/config/env.ts';
-import { createApiApp } from './server/app.ts';
+import { bootstrapApiProcess } from './server/runtime/index.ts';
 
 async function startServer(): Promise<void> {
-  const env = loadServerEnv(process.env);
-  const app = createApiApp(env);
+  const loadedEnv = loadServerEnv(process.env);
+  const { env, app } = await bootstrapApiProcess({
+    env: loadedEnv,
+    timeoutMs: 10_000,
+  });
 
   if (env.nodeEnv !== 'production') {
     const { createServer: createViteServer } = await import('vite');
@@ -43,6 +46,7 @@ async function startServer(): Promise<void> {
 }
 
 startServer().catch((err) => {
-  console.error('[DISTROVA Phase 2 Foundation] Failed to start server:', err);
+  const errorName = err instanceof Error ? err.name : 'UnknownError';
+  console.error(`[DISTROVA Phase 2 Foundation] Failed to start server (${errorName}).`);
   process.exit(1);
 });

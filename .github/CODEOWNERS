@@ -1,0 +1,62 @@
+# DISTROVA Phase 2 — CODEOWNERS (GOVERNED TEMPLATE — NO ACTIVE OWNERS ASSIGNED)
+#
+# STATUS: INTENTIONALLY COMMENT-ONLY (0 active ownership rules)
+#
+# Reason (F1.02 / OD-IR-10):
+#   This workspace operates in NO_GIT_REPO mode and contains zero verified,
+#   owner-approved GitHub user handles or @org/team identifiers.
+#   Per DISTROVA governance policy, people, teams, and approval authorities
+#   MUST NOT be fabricated or guessed.
+#
+# Activation Steps (Repository Owner / Admin only, after OD-IR-10):
+#   1. Connect the authoritative Git repository and verify each role holder's
+#      exact GitHub handle or @org/team slug with written owner approval.
+#   2. Replace the role placeholder in comments below with verified handles,
+#      uncomment only the approved lines, and run `npm run verify:governance`.
+#   3. Enable "Require review from Code Owners" in Git hosting branch protection.
+#   4. Never assign AI agents or bots as required code owners.
+#
+# Role-to-Path Mapping (verified roles from IR-00.02 & IR-00.03):
+#
+# --- Default catch-all (Technical Owner / Repository Owner) ---
+# *                                                 @<verified-handle>
+#
+# --- Governance, CI & Access Control (Repository Owner / CI Owner) ---
+# /.github/                                         @<verified-handle>
+# /scripts/                                         @<verified-handle>
+# /docs/REPOSITORY-GOVERNANCE.md                    @<verified-handle>
+# /docs/REPOSITORY-CONVENTIONS.md                   @<verified-handle>
+# /CONTRIBUTING.md                                  @<verified-handle>
+# /SECURITY.md                                      @<verified-handle>
+#
+# --- Security, Tenant Isolation & Auth Boundaries (Security Owner) ---
+# /src/shared/security.ts                           @<verified-handle>
+# /src/shared/securityTenantIsolationContracts.ts   @<verified-handle>
+# /src/shared/tenantAuthorizationBoundaryAssessment.ts @<verified-handle>
+# /src/shared/partySecurityAudit*.ts                @<verified-handle>
+# /src/shared/territorySecurity*.ts                 @<verified-handle>
+# /src/shared/vanSecurityAssurance*.ts              @<verified-handle>
+# /server/config/                                   @<verified-handle>
+# /server/middleware/                               @<verified-handle>
+# /server/db/                                       @<verified-handle>
+# /.env.example                                     @<verified-handle>
+# /.gitignore                                       @<verified-handle>
+# /metadata.json                                    @<verified-handle>
+#
+# --- Protected Shared Contracts & Domain Locks (Technical Owner) ---
+# /src/shared/index.ts                              @<verified-handle>
+# /src/shared/constants.ts                          @<verified-handle>
+# /src/shared/domains.ts                            @<verified-handle>
+# /src/shared/delivery*.ts                          @<verified-handle>
+# /src/shared/proofOfDelivery*.ts                   @<verified-handle>
+# /server/modules/core-distribution/inventory/      @<verified-handle>
+#
+# --- Build, Dependencies & Test-Gate Config (Technical Owner / CI Owner) ---
+# /package.json                                     @<verified-handle>
+# /bun.lock                                         @<verified-handle>
+# /tsconfig.json                                    @<verified-handle>
+# /vite.config.ts                                   @<verified-handle>
+# /.editorconfig                                    @<verified-handle>
+# /tests/domainDependencyGraph.test.ts              @<verified-handle>
+# /tests/workspaceFoundation.test.ts                @<verified-handle>
+# /tests/repositoryGovernance.test.ts               @<verified-handle>

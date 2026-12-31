@@ -1,0 +1,156 @@
+{
+  "standardsVersion": "f1.10.v1",
+  "description": "Enforceable synchronous communication standards for DISTROVA's modular monolith and external REST consumers, anchored to F1.03-F1.09 policies and registries. Zero fabricated retry, circuit breaker, or global timeout implementation claims.",
+  "patterns": [
+    {
+      "id": "INTERNAL_MODULE_CALL",
+      "description": "In-process composition-root wiring (server/app.ts) and read-only injected adapters (e.g., baseUnitResolver) connecting bounded modules without cross-domain runtime imports.",
+      "transport": "IN_PROCESS_SYNC_OR_ASYNC_CALL",
+      "preferredFor": "Composition-root bootstrapping and single-hop read-only cross-module lookups."
+    },
+    {
+      "id": "APPLICATION_SERVICE_INTERFACE",
+      "description": "Typed internal service, repository, resolver, and middleware interfaces invoked within bounded contexts.",
+      "transport": "IN_PROCESS_TYPESCRIPT_INTERFACE",
+      "preferredFor": "Authorized domain commands, queries, and context/error-handling helpers."
+    },
+    {
+      "id": "EXTERNAL_REST_REQUEST_RESPONSE",
+      "description": "Versioned or envelope-versioned HTTP JSON request/response exchanges under /api/* using ApiResponse<TData>.",
+      "transport": "HTTP_JSON",
+      "preferredFor": "Browser clients (src/services/*) and external API consumers."
+    }
+  ],
+  "lifecycleRules": {
+    "requestAndTenantContext": "Propagate RequestContext (requestId, correlationId, optional idempotencyKey, optional TenantContext) through attachRequestContext. Header-derived tenantId stays source='header_unverified' until verified auth populates AuthPrincipal.",
+    "authAndAuthorization": "Protected routes enforce fail-closed PrincipalResolver (401) and scope/policy resolvers such as WarehouseAccessResolver (403); unbacked live reads return 501. AI/intelligence modules remain strictly advisory (AI_AUTHORITY_MODE=advisory_only).",
+    "inputValidation": "Validate headers, IDs, and JSON payloads at module/HTTP boundaries before invoking domain logic (SAFE_ID_PATTERN, express.json 100kb limit, requireTenantContext, requireIdempotencyKey).",
+    "responseContracts": "External REST endpoints return ApiSuccess<TData> or ApiError (ApiResponse<TData>). Internal lookups distinguish missing data (null/unavailable) from zero.",
+    "errorClassificationAndPropagation": "Classify HTTP failures with ApiErrorCode via sendError and sanitized globalErrorHandler without exposing stack traces, SQL errors, or internal file paths.",
+    "timeoutAndCancellation": "Support AbortController stale-response cancellation where requests can be superseded (verified in src/services/taxonomyClient.ts). Global client/server timeout budgets remain POLICY_ONLY_NOT_IMPLEMENTED (SYNC-GAP-03)."
+  },
+  "reliabilityControls": {
+    "retryPolicy": {
+      "implementationStatus": "POLICY_ONLY_NOT_IMPLEMENTED",
+      "eligibleCases": [
+        "Transient network failures or HTTP 502/503/504 on safe idempotent GET requests.",
+        "Transient transport failures on mutating commands ONLY when carrying a verified idempotencyKey."
+      ],
+      "prohibitedCases": [
+        "HTTP 400, 401, 403, 404, 405, 409, 413, and 501 deterministic responses.",
+        "Non-idempotent POST/PATCH/DELETE mutations without an idempotencyKey.",
+        "Unprotected stock-ledger or financial postings without replay deduplication."
+      ],
+      "limitsAndBackoffPolicy": "Policy target (not yet implemented in code): bounded attempts (max 3), exponential backoff with jitter, and immediate abort on cancellation."
+    },
+    "idempotency": {
+      "implementationStatus": "IMPLEMENTED_IN_MEMORY",
+      "evidenceFile": "server/middleware/requestContext.ts",
+      "evidenceToken": "requireIdempotencyKey",
+      "secondaryEvidenceFile": "server/modules/core-distribution/catalogue/router.ts",
+      "secondaryEvidenceToken": "InMemoryIdempotencyStore",
+      "note": "requireIdempotencyKey enforces header presence on mutating routes; InMemoryIdempotencyStore is single-process and non-durable."
+    },
+    "duplicateRequestProtection": {
+      "implementationStatus": "IMPLEMENTED_IN_MEMORY",
+      "evidenceFile": "server/modules/core-distribution/catalogue/router.ts",
+      "evidenceToken": "InMemoryIdempotencyStore",
+      "note": "HTTP mutating routes replay/dedupe via InMemoryIdempotencyStore where wired (catalogue, warehouse); durable PostgreSQL unique-key dedupe pending OD-IR-01..06."
+    },
+    "circuitBreaker": {
+      "implementationStatus": "NOT_IMPLEMENTED",
+      "applicability": "Not justified for current single-process in-memory modular monolith calls; apply only when introducing unstable external network or remote service dependencies.",
+      "note": "Zero circuit-breaker classes or wrappers exist in server/ or src/services/."
+    },
+    "timeoutAndCancellation": {
+      "implementationStatus": "IMPLEMENTED_PARTIAL",
+      "evidenceFile": "src/services/taxonomyClient.ts",
+      "evidenceToken": "AbortController",
+      "note": "AbortController stale-response cancellation is implemented in taxonomyClient.ts; other browser clients and internal async server resolvers lack standardized deadline/AbortSignal enforcement."
+    }
+  },
+  "couplingAndChainRules": {
+    "prohibitCircularSyncChains": true,
+    "preferredMaxSyncCrossModuleHops": 2,
+    "rules": [
+      "Zero synchronous circular dependency chains permitted across modules (enforced by F1.03 AB-09 and F1.06).",
+      "Avoid multi-hop synchronous fan-out chains across bounded domains; prefer composition-root read-only adapters or future event-driven decoupling (F1.11).",
+      "No client component or service may import server modules directly (AB-02; legacy type-only debt BE-02/BE-03 tracked in F1.03)."
+    ]
+  },
+  "transactionOwnershipRules": {
+    "distributedAtomicityAllowed": false,
+    "singleModuleWriteAuthority": true,
+    "rules": [
+      "Each bounded module owns mutations to its authoritative repository exclusively (F1.04).",
+      "Distributed atomicity and two-phase commit assumptions across HTTP calls or separate bounded modules are strictly prohibited.",
+      "server/db/unitOfWork.ts remains a non-operational skeleton (realPostgresVerified=false pending OD-IR-01..06)."
+    ]
+  },
+  "verifiedSyncInteractions": [
+    { "interactionId": "IX-01", "pattern": "INTERNAL_MODULE_CALL", "timeoutStatus": "HOST_DEFAULT", "retryStatus": "NOT_APPLICABLE_IN_PROCESS", "idempotencyStatus": "IMPLEMENTED_IN_MEMORY", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-02", "pattern": "INTERNAL_MODULE_CALL", "timeoutStatus": "HOST_DEFAULT", "retryStatus": "NOT_APPLICABLE_IN_PROCESS", "idempotencyStatus": "IMPLEMENTED_IN_MEMORY", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-03", "pattern": "INTERNAL_MODULE_CALL", "timeoutStatus": "HOST_DEFAULT", "retryStatus": "NOT_APPLICABLE_IN_PROCESS", "idempotencyStatus": "READ_ONLY_SAFE", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-04", "pattern": "INTERNAL_MODULE_CALL", "timeoutStatus": "HOST_DEFAULT", "retryStatus": "NOT_APPLICABLE_IN_PROCESS", "idempotencyStatus": "READ_ONLY_SAFE", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-05", "pattern": "INTERNAL_MODULE_CALL", "timeoutStatus": "HOST_DEFAULT", "retryStatus": "NOT_APPLICABLE_IN_PROCESS", "idempotencyStatus": "READ_ONLY_SAFE", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-06", "pattern": "INTERNAL_MODULE_CALL", "timeoutStatus": "HOST_DEFAULT", "retryStatus": "NOT_APPLICABLE_IN_PROCESS", "idempotencyStatus": "READ_ONLY_SAFE", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-07", "pattern": "INTERNAL_MODULE_CALL", "timeoutStatus": "HOST_DEFAULT", "retryStatus": "NOT_APPLICABLE_IN_PROCESS", "idempotencyStatus": "NOT_APPLICABLE_STUB_501", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-08", "pattern": "APPLICATION_SERVICE_INTERFACE", "timeoutStatus": "PARTIAL_ABORT_CONTROLLER", "retryStatus": "NOT_IMPLEMENTED", "idempotencyStatus": "CALLER_SUPPLIED_KEY", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-09", "pattern": "APPLICATION_SERVICE_INTERFACE", "timeoutStatus": "NOT_APPLICABLE_UI_RENDER", "retryStatus": "NOT_APPLICABLE_IN_PROCESS", "idempotencyStatus": "NOT_APPLICABLE_IN_PROCESS", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-10", "pattern": "APPLICATION_SERVICE_INTERFACE", "timeoutStatus": "NOT_APPLICABLE_PURE", "retryStatus": "NOT_APPLICABLE_IN_PROCESS", "idempotencyStatus": "NOT_APPLICABLE_IN_PROCESS", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-11", "pattern": "APPLICATION_SERVICE_INTERFACE", "timeoutStatus": "NOT_APPLICABLE_PURE", "retryStatus": "NOT_APPLICABLE_IN_PROCESS", "idempotencyStatus": "IMPLEMENTED_HEADER_GUARD", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-12", "pattern": "APPLICATION_SERVICE_INTERFACE", "timeoutStatus": "CALLER_SUPPLIED", "retryStatus": "NOT_APPLICABLE_IN_PROCESS", "idempotencyStatus": "TYPE_ONLY_INTERFACE", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-13", "pattern": "APPLICATION_SERVICE_INTERFACE", "timeoutStatus": "CALLER_SUPPLIED", "retryStatus": "NOT_APPLICABLE_IN_PROCESS", "idempotencyStatus": "TYPE_ONLY_INTERFACE", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-14", "pattern": "APPLICATION_SERVICE_INTERFACE", "timeoutStatus": "CALLER_SUPPLIED", "retryStatus": "NOT_APPLICABLE_IN_PROCESS", "idempotencyStatus": "TYPE_ONLY_INTERFACE", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-15", "pattern": "APPLICATION_SERVICE_INTERFACE", "timeoutStatus": "CALLER_SUPPLIED", "retryStatus": "NOT_APPLICABLE_IN_PROCESS", "idempotencyStatus": "TYPE_ONLY_INTERFACE", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-16", "pattern": "APPLICATION_SERVICE_INTERFACE", "timeoutStatus": "CALLER_SUPPLIED", "retryStatus": "NOT_APPLICABLE_IN_PROCESS", "idempotencyStatus": "TYPE_ONLY_INTERFACE", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-17", "pattern": "APPLICATION_SERVICE_INTERFACE", "timeoutStatus": "NOT_APPLICABLE_TYPE_ONLY", "retryStatus": "NOT_APPLICABLE_IN_PROCESS", "idempotencyStatus": "TYPE_ONLY_INTERFACE", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-18", "pattern": "APPLICATION_SERVICE_INTERFACE", "timeoutStatus": "CALLER_SUPPLIED", "retryStatus": "NOT_APPLICABLE_IN_PROCESS", "idempotencyStatus": "TYPE_ONLY_INTERFACE", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-19", "pattern": "APPLICATION_SERVICE_INTERFACE", "timeoutStatus": "NOT_APPLICABLE_TYPE_ONLY", "retryStatus": "NOT_APPLICABLE_IN_PROCESS", "idempotencyStatus": "TYPE_ONLY_INTERFACE", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-19B", "pattern": "APPLICATION_SERVICE_INTERFACE", "timeoutStatus": "NOT_APPLICABLE_TYPE_ONLY", "retryStatus": "NOT_APPLICABLE_IN_PROCESS", "idempotencyStatus": "TYPE_ONLY_INTERFACE", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-20", "pattern": "EXTERNAL_REST_REQUEST_RESPONSE", "timeoutStatus": "PARTIAL_ABORT_CONTROLLER", "retryStatus": "NOT_IMPLEMENTED", "idempotencyStatus": "IMPLEMENTED_IN_MEMORY", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-21", "pattern": "EXTERNAL_REST_REQUEST_RESPONSE", "timeoutStatus": "FETCH_DEFAULT", "retryStatus": "NOT_IMPLEMENTED", "idempotencyStatus": "IMPLEMENTED_IN_MEMORY", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-22", "pattern": "EXTERNAL_REST_REQUEST_RESPONSE", "timeoutStatus": "FETCH_DEFAULT", "retryStatus": "NOT_IMPLEMENTED", "idempotencyStatus": "READ_ONLY_SAFE", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-23", "pattern": "EXTERNAL_REST_REQUEST_RESPONSE", "timeoutStatus": "FETCH_DEFAULT", "retryStatus": "NOT_IMPLEMENTED", "idempotencyStatus": "READ_ONLY_SAFE", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-24", "pattern": "EXTERNAL_REST_REQUEST_RESPONSE", "timeoutStatus": "FETCH_DEFAULT", "retryStatus": "NOT_IMPLEMENTED", "idempotencyStatus": "READ_ONLY_SAFE", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "interactionId": "IX-25", "pattern": "INTERNAL_MODULE_CALL", "timeoutStatus": "CALLER_SUPPLIED", "retryStatus": "NOT_APPLICABLE_IN_PROCESS", "idempotencyStatus": "READ_ONLY_SAFE", "circuitBreakerStatus": "NOT_IMPLEMENTED", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" }
+  ],
+  "unresolvedGaps": [
+    {
+      "id": "SYNC-GAP-01",
+      "status": "OPEN",
+      "title": "No automated HTTP retry/backoff helper implemented",
+      "evidence": "Zero retry/backoff wrappers exist in src/services/ or server/; retryPolicy is POLICY_ONLY_NOT_IMPLEMENTED."
+    },
+    {
+      "id": "SYNC-GAP-02",
+      "status": "OPEN",
+      "title": "No circuit breaker implementation exists (deferred until external dependencies are added)",
+      "evidence": "Zero circuit-breaker modules exist in server/ or src/services/."
+    },
+    {
+      "id": "SYNC-GAP-03",
+      "status": "OPEN",
+      "title": "Global request timeout and server AbortSignal propagation not standardized",
+      "evidence": "Only src/services/taxonomyClient.ts implements AbortController stale-response cancellation; other browser clients and internal async resolvers rely on fetch/caller defaults."
+    },
+    {
+      "id": "SYNC-GAP-04",
+      "status": "OPEN",
+      "title": "Idempotency persistence is single-process and non-durable",
+      "evidence": "InMemoryIdempotencyStore resets on restart and cannot protect multi-instance deployments."
+    },
+    {
+      "id": "SYNC-GAP-05",
+      "status": "OPEN",
+      "title": "Authoritative PostgreSQL UnitOfWork transactions not verified",
+      "evidence": "server/db/unitOfWork.ts remains a skeleton (realPostgresVerified=false pending OD-IR-01..06)."
+    },
+    {
+      "id": "SYNC-GAP-06",
+      "status": "OPEN",
+      "title": "Human owner handles pending and no remote Git hosting repository",
+      "evidence": "All 26 synchronous interaction records carry PENDING_OWNER_ASSIGNMENT under NO_GIT_REPO (OD-IR-10)."
+    }
+  ]
+}

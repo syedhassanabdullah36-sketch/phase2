@@ -1,0 +1,904 @@
+{
+  "registryVersion": "f1.17.v1",
+  "task": "F1.17 — Standard Development Commands & Toolchain",
+  "authoritativeReferences": [
+    "package.json",
+    "bun.lock",
+    "tsconfig.json",
+    "scripts/run-all-tests.mjs",
+    "scripts/verify-architecture.mjs",
+    ".github/workflows/governance-check.yml",
+    "docs/dependency-governance-policy.json",
+    "docs/code-standards-static-analysis-policy.json",
+    "docs/environment-config-policy.json"
+  ],
+  "runtimeAndPackageManager": {
+    "moduleFormat": "module",
+    "node": {
+      "observedVersion": "v22.24.0",
+      "requiredMajor": 22,
+      "ciNodeVersion": "22",
+      "enginesDeclaredInPackageJson": false,
+      "gapRef": "TC-GAP-04"
+    },
+    "npm": {
+      "observedVersion": "10.9.9",
+      "role": "Primary script runner and staged CI install command (npm install --no-audit --no-fund)."
+    },
+    "bun": {
+      "observedVersion": "1.4.5",
+      "role": "Generator/owner of authoritative bun.lock lockfile (OD-IR-08)."
+    },
+    "lockfilePolicy": {
+      "authoritativeLockfile": "bun.lock",
+      "prohibitedCompetingLockfiles": [
+        "package-lock.json",
+        "yarn.lock",
+        "pnpm-lock.yaml"
+      ],
+      "doNotMutateLockfile": true,
+      "preserveNote": "OD-IR-08 preserved; package manager and bun.lock remain unchanged."
+    },
+    "tsconfigTargets": {
+      "target": "ES2022",
+      "module": "ESNext",
+      "moduleResolution": "bundler",
+      "noEmit": true,
+      "strict": true
+    }
+  },
+  "installedTools": [
+    {
+      "name": "typescript",
+      "bin": "tsc",
+      "packageRange": "^7.0.2",
+      "observedVersion": "7.1.2",
+      "category": "TYPESCRIPT_CHECK",
+      "installed": true
+    },
+    {
+      "name": "tsx",
+      "bin": "tsx",
+      "packageRange": "^4.21.0",
+      "observedVersion": "4.23.18",
+      "category": "UNIT_INTEGRATION_TESTS",
+      "installed": true
+    },
+    {
+      "name": "vite",
+      "bin": "vite",
+      "packageRange": "^8.3.0",
+      "observedVersion": "8.4.6",
+      "category": "PRODUCTION_BUILD",
+      "installed": true
+    },
+    {
+      "name": "esbuild",
+      "bin": "esbuild",
+      "packageRange": "^0.25.0",
+      "observedVersion": "0.25.12",
+      "category": "PRODUCTION_BUILD",
+      "installed": true
+    }
+  ],
+  "missingTools": [
+    {
+      "name": "eslint",
+      "installed": false,
+      "reason": "Not declared in package.json or installed in node_modules; AST lint rules remain gap SA-GAP-01 / TC-GAP-01."
+    },
+    {
+      "name": "prettier",
+      "installed": false,
+      "reason": "Not declared in package.json or installed in node_modules; formatting enforced via basic hygiene checks in verify:quality."
+    },
+    {
+      "name": "biome",
+      "installed": false,
+      "reason": "Not declared in package.json or installed in node_modules."
+    },
+    {
+      "name": "vitest",
+      "installed": false,
+      "reason": "Not installed; DISTROVA uses Node built-in node:test executed via tsx --test."
+    },
+    {
+      "name": "jest",
+      "installed": false,
+      "reason": "Not installed; DISTROVA uses Node built-in node:test executed via tsx --test."
+    }
+  ],
+  "canonicalCategories": [
+    {
+      "id": "DEVELOPMENT_STARTUP",
+      "description": "Local development server and built-bundle preview commands.",
+      "commands": ["dev", "preview"]
+    },
+    {
+      "id": "PRODUCTION_BUILD",
+      "description": "Deterministic frontend/server bundling, production startup, and pre-existing build-output cleanup.",
+      "commands": ["build", "start", "clean"]
+    },
+    {
+      "id": "TYPESCRIPT_CHECK",
+      "description": "Strict no-emit TypeScript compiler verification.",
+      "commands": ["lint"]
+    },
+    {
+      "id": "LINT_STATIC_ANALYSIS",
+      "description": "Zero-dependency static code quality and type-safety ratchet checks (no ESLint/Prettier/Biome installed).",
+      "commands": ["verify:types", "verify:quality"]
+    },
+    {
+      "id": "UNIT_INTEGRATION_TESTS",
+      "description": "Targeted unit, startup, and P5 contract test suites using Node node:test via tsx, plus unit-testing infrastructure validation.",
+      "commands": ["test", "test:start", "test:p5", "verify:unit-testing", "verify:integration-testing", "verify:contract-tests", "verify:e2e", "verify:regression"]
+    },
+    {
+      "id": "FULL_TEST_DISCOVERY",
+      "description": "Production build followed by dynamic discovery and sorted execution of all tests/*.test.ts files.",
+      "commands": ["test:all"]
+    },
+    {
+      "id": "ARCHITECTURE_GOVERNANCE",
+      "description": "Zero-dependency foundation, boundary, ownership, contract, versioning, sync, event, transaction, and toolchain validators.",
+      "commands": [
+        "verify:workspace",
+        "verify:governance",
+        "verify:architecture",
+        "verify:ownership",
+        "verify:standards",
+        "verify:interactions",
+        "verify:internal-apis",
+        "verify:contracts",
+        "verify:versioning",
+        "verify:sync",
+        "verify:events",
+        "verify:transactions",
+        "verify:toolchain",
+        "verify:error-handling",
+        "verify:observability",
+        "verify:ci-gates",
+        "f1:verify",
+        "f2:verify:runtime-architecture",
+        "f2:verify:bootstrap",
+        "f2:verify:di",
+        "f2:verify:dependency-graph",
+        "f2:verify:configuration-architecture",
+        "f2:verify:configuration-schema",
+        "f2:verify:environment-profiles",
+        "f2:verify:configuration-precedence",
+        "f2:verify:configuration-versioning",
+        "f2:verify:runtime-security-architecture",
+        "f2:verify:secrets-provider",
+        "f2:verify:secret-protection",
+        "f2:verify:secret-lifecycle",
+        "f2:verify:lifecycle-state-machine",
+        "f2:verify:startup"
+      ]
+    },
+    {
+      "id": "SECURITY_DEPENDENCY",
+      "description": "Dependency/license/lockfile governance and secure configuration/environment validation.",
+      "commands": ["verify:dependencies", "verify:env", "verify:test-data", "verify:secrets", "verify:dep-security", "sbom:generate", "verify:supply-chain"]
+    }
+  ],
+  "commands": [
+    {
+      "name": "dev",
+      "category": "DEVELOPMENT_STARTUP",
+      "expectedScript": "tsx server.ts",
+      "scope": "local_dev",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22", "dependencies_installed"],
+      "failureBehavior": "fail_fast_exit_nonzero"
+    },
+    {
+      "name": "build",
+      "category": "PRODUCTION_BUILD",
+      "expectedScript": "vite build && esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server.js",
+      "scope": "ci",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22", "dependencies_installed"],
+      "failureBehavior": "fail_fast_exit_nonzero"
+    },
+    {
+      "name": "start",
+      "category": "PRODUCTION_BUILD",
+      "expectedScript": "NODE_ENV=production node dist/server.js",
+      "scope": "production_ops",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22", "build_completed", "valid_runtime_env"],
+      "failureBehavior": "fail_fast_exit_nonzero"
+    },
+    {
+      "name": "preview",
+      "category": "DEVELOPMENT_STARTUP",
+      "expectedScript": "vite preview",
+      "scope": "local_dev",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22", "build_completed"],
+      "failureBehavior": "fail_fast_exit_nonzero"
+    },
+    {
+      "name": "clean",
+      "category": "PRODUCTION_BUILD",
+      "expectedScript": "rm -rf dist server.js",
+      "scope": "local_dev",
+      "deterministic": true,
+      "destructive": false,
+      "destructiveScope": "build_output_only",
+      "allowlistedPreExisting": true,
+      "prerequisites": [],
+      "failureBehavior": "exit_nonzero_on_error"
+    },
+    {
+      "name": "lint",
+      "category": "TYPESCRIPT_CHECK",
+      "expectedScript": "tsc --noEmit",
+      "scope": "ci",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22", "dependencies_installed"],
+      "failureBehavior": "fail_fast_exit_nonzero"
+    },
+    {
+      "name": "test",
+      "category": "UNIT_INTEGRATION_TESTS",
+      "expectedScript": "tsx --test tests/foundation.test.ts tests/catalogue.test.ts tests/catalogueApi.test.ts tests/catalogueClient.test.ts tests/catalogueTaxonomy.test.ts tests/categories.test.ts tests/units.test.ts tests/packaging.test.ts tests/barcodes.test.ts tests/taxonomyApi.test.ts tests/taxonomyClient.test.ts tests/inventoryContracts.test.ts tests/inventoryLedger.test.ts tests/inventoryProjection.test.ts tests/inventoryApi.test.ts tests/inventoryClient.test.ts tests/batchContracts.test.ts tests/batchLedger.test.ts tests/batchProjection.test.ts tests/fefoAllocation.test.ts tests/expiryIntelligence.test.ts tests/batchInventoryApi.test.ts tests/batchInventoryUi.test.ts",
+      "scope": "ci",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22", "dependencies_installed"],
+      "failureBehavior": "exit_nonzero_on_test_failure",
+      "preserveNote": "OBS-P3713-02: exact 23 legacy test files preserved untouched."
+    },
+    {
+      "name": "test:start",
+      "category": "UNIT_INTEGRATION_TESTS",
+      "expectedScript": "tsx --test tests/startup.test.ts",
+      "scope": "ci",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22", "build_completed"],
+      "failureBehavior": "exit_nonzero_on_test_failure"
+    },
+    {
+      "name": "test:p5",
+      "category": "UNIT_INTEGRATION_TESTS",
+      "expectedScript": "tsx --test tests/customerRelationshipContracts.test.ts tests/outletIdentityContracts.test.ts tests/p5AdversarialReliability.test.ts tests/p5CrossDomainCompatibility.test.ts tests/partyCommercialProfileContracts.test.ts tests/partyContactContracts.test.ts tests/partyCsvImportPreview.test.ts tests/partyGovernanceResolutionContracts.test.ts tests/partyIdentityContracts.test.ts tests/partyImportOfflineContracts.test.ts tests/partyRelationshipHistoryContracts.test.ts tests/partySecurityAuditContracts.test.ts tests/partySupplierPerformanceBridge.test.ts tests/relationshipLifecycleArchitecture.test.ts tests/supplierRelationshipContracts.test.ts",
+      "scope": "ci",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22", "dependencies_installed"],
+      "failureBehavior": "exit_nonzero_on_test_failure"
+    },
+    {
+      "name": "test:all",
+      "category": "FULL_TEST_DISCOVERY",
+      "expectedScript": "npm run build && node scripts/run-all-tests.mjs",
+      "scriptFile": "scripts/run-all-tests.mjs",
+      "scope": "ci",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22", "dependencies_installed"],
+      "failureBehavior": "fail_closed_exit_nonzero"
+    },
+    {
+      "name": "verify:workspace",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-workspace.mjs",
+      "scriptFile": "scripts/verify-workspace.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:governance",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-governance.mjs",
+      "scriptFile": "scripts/verify-governance.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:architecture",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-architecture.mjs",
+      "scriptFile": "scripts/verify-architecture.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:ownership",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-ownership.mjs",
+      "scriptFile": "scripts/verify-ownership.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:standards",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-standards.mjs",
+      "scriptFile": "scripts/verify-standards.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:interactions",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-interactions.mjs",
+      "scriptFile": "scripts/verify-interactions.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:internal-apis",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-internal-apis.mjs",
+      "scriptFile": "scripts/verify-internal-apis.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:contracts",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-api-contracts.mjs",
+      "scriptFile": "scripts/verify-api-contracts.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:versioning",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-api-versioning.mjs",
+      "scriptFile": "scripts/verify-api-versioning.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:sync",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-sync-communication.mjs",
+      "scriptFile": "scripts/verify-sync-communication.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:events",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-async-events.mjs",
+      "scriptFile": "scripts/verify-async-events.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:transactions",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-transactions.mjs",
+      "scriptFile": "scripts/verify-transactions.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:dependencies",
+      "category": "SECURITY_DEPENDENCY",
+      "expectedScript": "node scripts/verify-dependencies.mjs",
+      "scriptFile": "scripts/verify-dependencies.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:types",
+      "category": "LINT_STATIC_ANALYSIS",
+      "expectedScript": "node scripts/verify-type-safety.mjs",
+      "scriptFile": "scripts/verify-type-safety.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:quality",
+      "category": "LINT_STATIC_ANALYSIS",
+      "expectedScript": "node scripts/verify-code-standards.mjs",
+      "scriptFile": "scripts/verify-code-standards.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:env",
+      "category": "SECURITY_DEPENDENCY",
+      "expectedScript": "node scripts/verify-env-config.mjs",
+      "scriptFile": "scripts/verify-env-config.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:toolchain",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-toolchain.mjs",
+      "scriptFile": "scripts/verify-toolchain.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:unit-testing",
+      "category": "UNIT_INTEGRATION_TESTS",
+      "expectedScript": "node scripts/verify-unit-testing.mjs",
+      "scriptFile": "scripts/verify-unit-testing.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:integration-testing",
+      "category": "UNIT_INTEGRATION_TESTS",
+      "expectedScript": "node scripts/verify-integration-testing.mjs",
+      "scriptFile": "scripts/verify-integration-testing.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:contract-tests",
+      "category": "UNIT_INTEGRATION_TESTS",
+      "expectedScript": "node scripts/verify-api-contract-testing.mjs",
+      "scriptFile": "scripts/verify-api-contract-testing.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:e2e",
+      "category": "UNIT_INTEGRATION_TESTS",
+      "expectedScript": "node scripts/verify-e2e-testing.mjs",
+      "scriptFile": "scripts/verify-e2e-testing.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:regression",
+      "category": "UNIT_INTEGRATION_TESTS",
+      "expectedScript": "node scripts/verify-regression-testing.mjs",
+      "scriptFile": "scripts/verify-regression-testing.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:test-data",
+      "category": "SECURITY_DEPENDENCY",
+      "expectedScript": "node scripts/verify-test-data-isolation.mjs",
+      "scriptFile": "scripts/verify-test-data-isolation.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:secrets",
+      "category": "SECURITY_DEPENDENCY",
+      "expectedScript": "node scripts/verify-secret-protection.mjs",
+      "scriptFile": "scripts/verify-secret-protection.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:dep-security",
+      "category": "SECURITY_DEPENDENCY",
+      "expectedScript": "node scripts/verify-dependency-security.mjs",
+      "scriptFile": "scripts/verify-dependency-security.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "sbom:generate",
+      "category": "SECURITY_DEPENDENCY",
+      "expectedScript": "node scripts/generate-supply-chain.mjs",
+      "scriptFile": "scripts/generate-supply-chain.mjs",
+      "scope": "verification",
+      "deterministic": false,
+      "destructive": false,
+      "prerequisites": ["node_22", "build_completed"],
+      "failureBehavior": "exit_1_on_error"
+    },
+    {
+      "name": "verify:supply-chain",
+      "category": "SECURITY_DEPENDENCY",
+      "expectedScript": "node scripts/verify-supply-chain.mjs",
+      "scriptFile": "scripts/verify-supply-chain.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22", "build_completed"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:error-handling",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-error-handling.mjs",
+      "scriptFile": "scripts/verify-error-handling.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:observability",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-observability.mjs",
+      "scriptFile": "scripts/verify-observability.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "verify:ci-gates",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-ci-gates.mjs",
+      "scriptFile": "scripts/verify-ci-gates.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "f1:verify",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/run-f1-acceptance.mjs",
+      "scriptFile": "scripts/run-f1-acceptance.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "f2:verify:runtime-architecture",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-runtime-architecture.mjs",
+      "scriptFile": "scripts/verify-runtime-architecture.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "f2:verify:bootstrap",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-bootstrap.mjs",
+      "scriptFile": "scripts/verify-bootstrap.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "f2:verify:di",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-di.mjs",
+      "scriptFile": "scripts/verify-di.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "f2:verify:dependency-graph",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-dependency-graph.mjs",
+      "scriptFile": "scripts/verify-dependency-graph.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "f2:verify:configuration-architecture",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-configuration-architecture.mjs",
+      "scriptFile": "scripts/verify-configuration-architecture.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "f2:verify:configuration-schema",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-configuration-schema.mjs",
+      "scriptFile": "scripts/verify-configuration-schema.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "f2:verify:environment-profiles",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-environment-profiles.mjs",
+      "scriptFile": "scripts/verify-environment-profiles.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "f2:verify:configuration-precedence",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-configuration-precedence.mjs",
+      "scriptFile": "scripts/verify-configuration-precedence.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "f2:verify:configuration-versioning",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-configuration-versioning.mjs",
+      "scriptFile": "scripts/verify-configuration-versioning.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "f2:verify:runtime-security-architecture",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-runtime-security-architecture.mjs",
+      "scriptFile": "scripts/verify-runtime-security-architecture.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "f2:verify:secrets-provider",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-secrets-provider.mjs",
+      "scriptFile": "scripts/verify-secrets-provider.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "f2:verify:secret-protection",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-secret-protection-runtime.mjs",
+      "scriptFile": "scripts/verify-secret-protection-runtime.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "f2:verify:secret-lifecycle",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-secret-lifecycle.mjs",
+      "scriptFile": "scripts/verify-secret-lifecycle.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "f2:verify:lifecycle-state-machine",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-lifecycle-state-machine.mjs",
+      "scriptFile": "scripts/verify-lifecycle-state-machine.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    },
+    {
+      "name": "f2:verify:startup",
+      "category": "ARCHITECTURE_GOVERNANCE",
+      "expectedScript": "node scripts/verify-startup.mjs",
+      "scriptFile": "scripts/verify-startup.mjs",
+      "scope": "verification",
+      "deterministic": true,
+      "destructive": false,
+      "prerequisites": ["node_22"],
+      "failureBehavior": "exit_1_on_violation"
+    }
+  ],
+  "developerVerificationWorkflow": [
+    {
+      "order": 1,
+      "command": "npm run verify:toolchain",
+      "purpose": "Confirm script declarations, tool availability, lockfile hygiene, and absence of unsafe commands."
+    },
+    {
+      "order": 2,
+      "command": "npm run verify:workspace && npm run verify:governance && npm run verify:standards",
+      "purpose": "Run standalone workspace, repository governance, and engineering standards validators."
+    },
+    {
+      "order": 3,
+      "command": "npm run verify:architecture",
+      "purpose": "Run umbrella architecture validator cascading F1.04 and F1.06–F1.29 checks."
+    },
+    {
+      "order": 4,
+      "command": "npm run lint",
+      "purpose": "Run strict no-emit TypeScript compilation check (tsc --noEmit)."
+    },
+    {
+      "order": 5,
+      "command": "npm run build",
+      "purpose": "Compile frontend (Vite) and server bundle (esbuild -> dist/server.js)."
+    },
+    {
+      "order": 6,
+      "command": "npm run test:all",
+      "purpose": "Rebuild and dynamically execute every tests/*.test.ts file in deterministic order."
+    }
+  ],
+  "environmentSeparation": {
+    "localDevelopment": {
+      "commands": ["dev", "preview", "clean"],
+      "notes": "Uses Vite middleware inside server.ts (tsx server.ts); clean removes build outputs only."
+    },
+    "ciVerification": {
+      "commands": ["lint", "build", "test", "test:start", "test:p5", "test:all", "verify:workspace", "verify:governance", "verify:architecture", "verify:ownership", "verify:standards", "verify:interactions", "verify:internal-apis", "verify:contracts", "verify:versioning", "verify:sync", "verify:events", "verify:transactions", "verify:dependencies", "verify:types", "verify:quality", "verify:env", "verify:toolchain", "verify:unit-testing", "verify:integration-testing", "verify:contract-tests", "verify:e2e", "verify:regression", "verify:test-data", "verify:secrets", "verify:dep-security", "sbom:generate", "verify:supply-chain", "verify:error-handling", "verify:observability", "verify:ci-gates", "f1:verify", "f2:verify:runtime-architecture", "f2:verify:bootstrap", "f2:verify:di", "f2:verify:dependency-graph", "f2:verify:configuration-architecture", "f2:verify:configuration-schema", "f2:verify:environment-profiles", "f2:verify:configuration-precedence", "f2:verify:configuration-versioning", "f2:verify:runtime-security-architecture", "f2:verify:secrets-provider", "f2:verify:secret-protection", "f2:verify:secret-lifecycle", "f2:verify:lifecycle-state-machine", "f2:verify:startup"],
+      "workflowFile": ".github/workflows/governance-check.yml",
+      "workflowStatus": "staged_inactive_no_git_repo",
+      "gapRef": "TC-GAP-02"
+    },
+    "productionOperations": {
+      "commands": ["start"],
+      "notes": "Runs NODE_ENV=production node dist/server.js after build; requires valid runtime environment variables."
+    }
+  },
+  "prohibitedUnsafeOperations": {
+    "allowlistedPreExistingScripts": {
+      "clean": "rm -rf dist server.js"
+    },
+    "requiredLegacyTestFileCount": 23,
+    "disallowedPatterns": [
+      "rm_rf_outside_allowlist",
+      "git_destructive_history_or_worktree_ops",
+      "sql_destructive_ddl_ops",
+      "remote_pipe_to_shell",
+      "sudo_or_forced_audit_fix",
+      "tls_verification_disabled"
+    ]
+  },
+  "unresolvedGaps": [
+    {
+      "id": "TC-GAP-01",
+      "severity": "medium",
+      "status": "open",
+      "title": "ESLint, Prettier, and Biome are not installed",
+      "detail": "No third-party AST linter or formatter exists in package.json or node_modules. Static analysis relies on tsc --noEmit, verify:types, and verify:quality (aligns with SA-GAP-01)."
+    },
+    {
+      "id": "TC-GAP-02",
+      "severity": "medium",
+      "status": "open",
+      "title": "Staged CI workflow covers F1.01–F1.05 standalone scripts only and is inactive",
+      "detail": ".github/workflows/governance-check.yml remains staged/inactive under NO_GIT_REPO (OD-IR-10). While verify-architecture.mjs cascades F1.04 and F1.06–F1.29, standalone workflow steps have not yet been updated."
+    },
+    {
+      "id": "TC-GAP-03",
+      "severity": "medium",
+      "status": "open",
+      "title": "Package manager and lockfile duality (bun.lock vs npm commands)",
+      "detail": "Authoritative lockfile is bun.lock (bun 1.4.5), while npm scripts and staged CI invoke npm without package-lock.json. Preserved intentionally under OD-IR-08."
+    },
+    {
+      "id": "TC-GAP-04",
+      "severity": "low",
+      "status": "open",
+      "title": "No engines field declared in package.json",
+      "detail": "Node.js 22 compatibility is enforced by verify:toolchain and declared in CI workflow, but package.json omits an explicit engines field."
+    },
+    {
+      "id": "TC-GAP-05",
+      "severity": "low",
+      "status": "open",
+      "title": "scripts.test covers 23 pinned legacy files (OBS-P3713-02)",
+      "detail": "Full repository test discovery relies on npm run test:all (scripts/run-all-tests.mjs) rather than scripts.test."
+    },
+    {
+      "id": "TC-GAP-06",
+      "severity": "medium",
+      "status": "open",
+      "title": "No automated CVE/SBOM scanner integrated into local toolchain",
+      "detail": "verify:dependencies validates registry, licenses, and lockfile presence offline, but automated vulnerability/SBOM scanning is not yet configured."
+    }
+  ]
+}

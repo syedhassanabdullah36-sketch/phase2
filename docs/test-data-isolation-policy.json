@@ -1,0 +1,165 @@
+{
+  "policyVersion": "f1.23.v1",
+  "task": "F1.23 — Test Data & Test Isolation Governance",
+  "authoritativeReferences": [
+    "package.json",
+    "scripts/run-all-tests.mjs",
+    "docs/unit-testing-policy.json",
+    "docs/integration-testing-policy.json",
+    "docs/api-contract-testing-policy.json",
+    "docs/e2e-testing-policy.json",
+    "docs/regression-negative-testing-policy.json",
+    "docs/environment-config-policy.json",
+    "docs/toolchain-command-registry.json"
+  ],
+  "dataClassifications": [
+    {
+      "id": "STATIC_FIXTURES",
+      "allowedInAutomatedTests": true,
+      "prohibitedInAutomatedTests": false,
+      "description": "Deterministic, versioned inline or committed synthetic JSON/object fixtures owned by the test suite."
+    },
+    {
+      "id": "GENERATED_TEST_DATA",
+      "allowedInAutomatedTests": true,
+      "prohibitedInAutomatedTests": false,
+      "description": "Data created deterministically at runtime via seeded/counter builders or temporary directories cleaned up in finally blocks."
+    },
+    {
+      "id": "SYNTHETIC_BUSINESS_DATA",
+      "allowedInAutomatedTests": true,
+      "prohibitedInAutomatedTests": false,
+      "description": "Fabricated tenants, SKUs, warehouses, orders, and actors representing domain rules without real customer PII."
+    },
+    {
+      "id": "EXTERNAL_SERVICE_TEST_DATA",
+      "allowedInAutomatedTests": true,
+      "prohibitedInAutomatedTests": false,
+      "description": "Loopback stubs, RFC 2606 example.com/example.invalid hosts, and non-production contract doubles (no live external calls)."
+    },
+    {
+      "id": "SENSITIVE_RESTRICTED_DATA",
+      "allowedInAutomatedTests": false,
+      "prohibitedInAutomatedTests": true,
+      "description": "Production customer records, real credentials, API keys, bearer tokens, private keys, or regulated PII. Strictly prohibited in automated tests."
+    }
+  ],
+  "prohibitedDataPolicy": {
+    "forbidProductionCustomerData": true,
+    "forbidRealCredentials": true,
+    "forbidRealSensitiveRecords": true,
+    "maskingAloneMakesProdDataSafe": false,
+    "approvedSyntheticDomains": ["example.com", "example.invalid"],
+    "maskingRule": "Masking production data does NOT automatically make it safe for tests. Prefer pure synthetic generation; any future de-identification requires formal privacy review."
+  },
+  "fixtureGovernance": {
+    "dedicatedFixtureDirExists": false,
+    "currentPattern": "inline_synthetic_objects_and_ephemeral_mkdtemp_directories",
+    "ownerConvention": "Co-located with the owning test suite and F1.04 module owner.",
+    "namingConvention": "Explicit synthetic identifiers (e.g., tenant-a, prod-synthetic-001, distrova-f123-) with zero real PII.",
+    "versioningRule": "Versioned with the test file and governing F1.08/F1.09/F1.20 contract snapshot.",
+    "lifecycleStages": ["CREATE", "ISOLATE", "USE", "TEARDOWN_FINALLY", "DELETE"]
+  },
+  "determinismPolicy": {
+    "forbidUncontrolledMathRandom": true,
+    "forbidSharedMutableCrossTestState": true,
+    "requireOrderIndependence": true,
+    "deterministicRunner": "scripts/run-all-tests.mjs",
+    "orderingRule": "ASCII/UTF-16 code-unit sorted discovery executed in deterministic chunks."
+  },
+  "isolationLevels": [
+    {
+      "id": "FILE",
+      "supported": true,
+      "scope": "verified",
+      "description": "Each tests/*.test.ts file creates its own fixtures and ephemeral temp dirs without importing mutable state from other test files."
+    },
+    {
+      "id": "SUITE",
+      "supported": true,
+      "scope": "verified",
+      "description": "Per-test fixture factories and try/finally teardown isolate individual test cases."
+    },
+    {
+      "id": "PROCESS",
+      "supported": true,
+      "scope": "verified_startup_only",
+      "description": "tests/startup.test.ts spawns compiled dist/server.js in an isolated child process on ephemeral port 0 and kills it in finally."
+    },
+    {
+      "id": "TENANT",
+      "supported": true,
+      "scope": "in_process_and_express_only",
+      "description": "Cross-tenant isolation and spoofing rejection are verified in memory and over Express routers; PostgreSQL RLS is NOT verified."
+    },
+    {
+      "id": "DATABASE",
+      "supported": false,
+      "scope": "unavailable_no_db_installed",
+      "description": "No PostgreSQL, SQLite, or container database is installed. Real database transaction isolation and rollback cleanup are NOT claimed."
+    }
+  ],
+  "cleanupAndParallelismPolicy": {
+    "requireCleanupForTempDirs": true,
+    "requireEphemeralPortZero": true,
+    "requireCleanupInFinally": true,
+    "requireDatabaseTxRollbackOnlyWhenDbPresent": true,
+    "databaseTransactionCleanupAvailable": false,
+    "containerInfrastructureInstalled": false,
+    "parallelRunnerStrategy": "sequential_chunked_node_test_via_run_all_tests",
+    "parallelCrossFileIsolationVerified": false,
+    "sharedResourceCoordination": "All HTTP test servers bind 127.0.0.1 port 0; all temp dirs use os.tmpdir() + mkdtempSync/rmSync."
+  },
+  "sensitivePatternRules": [
+    { "id": "AWS_ACCESS_KEY", "description": "Blocks AKIA* AWS access key IDs in test files." },
+    { "id": "GOOGLE_API_KEY", "description": "Blocks AIza* Google API keys in test files." },
+    { "id": "SK_API_SECRET", "description": "Blocks sk-* secret API tokens in test files." },
+    { "id": "GITHUB_TOKEN", "description": "Blocks ghp_* GitHub personal access tokens in test files." },
+    { "id": "SLACK_TOKEN", "description": "Blocks xoxb-* Slack bot tokens in test files." },
+    { "id": "PRIVATE_KEY_PEM", "description": "Blocks embedded RSA/EC/OpenSSH PEM private keys in test files." }
+  ],
+  "unresolvedGaps": [
+    {
+      "id": "TDI-GAP-01",
+      "severity": "high",
+      "status": "open",
+      "title": "No live PostgreSQL or container DB for database-level isolation and transaction rollback cleanup",
+      "detail": "Repositories default to in-memory stores; SQL transaction rollback, schema reset, and container DB lifecycle remain unavailable (inherits IT-GAP-01/IT-GAP-02)."
+    },
+    {
+      "id": "TDI-GAP-02",
+      "severity": "medium",
+      "status": "open",
+      "title": "Tenant isolation is verified in-process/in-memory only (no PostgreSQL RLS)",
+      "detail": "Cross-tenant checks run across in-memory stores and Express middleware, not live database RLS policies."
+    },
+    {
+      "id": "TDI-GAP-03",
+      "severity": "medium",
+      "status": "open",
+      "title": "No centralized versioned tests/fixtures/ catalog",
+      "detail": "Fixtures are currently co-located inline inside tests/*.test.ts files or generated in ephemeral mkdtempSync directories."
+    },
+    {
+      "id": "TDI-GAP-04",
+      "severity": "medium",
+      "status": "open",
+      "title": "No container or dedicated parallel-runner orchestration installed",
+      "detail": "Docker/Testcontainers/Vitest/Jest are absent; scripts/run-all-tests.mjs executes deterministic sequential chunks."
+    },
+    {
+      "id": "TDI-GAP-05",
+      "severity": "low",
+      "status": "open",
+      "title": "Static regex scanning cannot catch all custom or obfuscated PII",
+      "detail": "verify-test-data-isolation.mjs scans common credential/key formats; human review remains required for custom sensitive data."
+    },
+    {
+      "id": "TDI-GAP-06",
+      "severity": "low",
+      "status": "open",
+      "title": "Staged CI workflow remains inactive under NO_GIT_REPO",
+      "detail": ".github/workflows/governance-check.yml is inactive and omits standalone F1.23 verify:test-data step (OD-IR-10)."
+    }
+  ]
+}

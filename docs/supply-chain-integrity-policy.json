@@ -1,0 +1,143 @@
+{
+  "policyVersion": "f1.26.v1",
+  "task": "F1.26 — SBOM, Build Provenance & Artifact Integrity",
+  "authoritativeReferences": [
+    "package.json",
+    "bun.lock",
+    "tsconfig.json",
+    "vite.config.ts",
+    "docs/dependency-governance-policy.json",
+    "docs/toolchain-command-registry.json",
+    "docs/dependency-security-license-policy.json"
+  ],
+  "artifacts": {
+    "sbomPath": "docs/sbom.cdx.json",
+    "sbomFormat": "CycloneDX",
+    "sbomSpecVersion": "1.5",
+    "provenancePath": "docs/build-provenance.json",
+    "provenanceSchemaVersion": "f1.26.provenance.v1",
+    "artifactManifestPath": "docs/artifact-manifest.json",
+    "artifactManifestSchemaVersion": "f1.26.artifact-manifest.v1",
+    "buildOutputDirectory": "dist"
+  },
+  "dependencyEvidenceClassifications": [
+    {
+      "id": "DECLARED",
+      "source": "package.json",
+      "description": "Direct production (dependencies) and development (devDependencies) packages declared in the root manifest."
+    },
+    {
+      "id": "LOCKED",
+      "source": "bun.lock",
+      "description": "Exact resolved package versions, dependency edges, and sha512 integrity hashes recorded in the authoritative bun.lock lockfile."
+    },
+    {
+      "id": "INSTALLED",
+      "source": "node_modules",
+      "description": "Packages physically present under node_modules on the host platform (linux-x64), with license evidence read from each package.json."
+    },
+    {
+      "id": "BUNDLED_OR_RUNTIME_REFERENCED",
+      "source": "dist + static import graph",
+      "description": "Packages verified as bundled into client outputs (dist/assets/*.js) or referenced as external runtime imports in dist/server.js."
+    }
+  ],
+  "provenanceRequirements": {
+    "requiredFields": [
+      "schemaVersion",
+      "sourceIdentity",
+      "buildCommand",
+      "buildConfiguration",
+      "toolchainVersions",
+      "dependencyLockfile",
+      "buildTimestamp",
+      "buildResult",
+      "capabilities"
+    ],
+    "sourceIdentityPolicy": "When .git is absent (NO_GIT_REPO / OD-IR-10), record commitSha=null and compute a deterministic SHA-256 digest over build-input source files (LOCAL_SOURCE_TREE_DIGEST_NO_GIT). Never fabricate Git revisions.",
+    "timestampPolicy": "Record actual UTC ISO-8601 generation timestamp. Never fabricate reproducible timestamps or SOURCE_DATE_EPOCH values.",
+    "secretExclusionPolicy": "Never copy process.env, .env values, API keys, credentials, or user emails into SBOM, provenance, or artifact manifests."
+  },
+  "versioningAndUpdateGovernance": {
+    "generatorCommand": "npm run sbom:generate",
+    "validatorCommand": "npm run verify:supply-chain",
+    "regenerationTrigger": "Regenerate docs/sbom.cdx.json, docs/build-provenance.json, and docs/artifact-manifest.json strictly after a verified npm run build whenever build inputs, package.json, bun.lock, or toolchain versions change. Never hand-edit generated files.",
+    "hashAlgorithm": "SHA-256",
+    "sbomComponentHashAlgorithm": "SHA-512",
+    "tamperBehavior": "fail_closed_exit_1",
+    "preserveBunLockSha256": "4b896b17b0c937642d98da1e5b6f344ef7b7674141722ab00101cc79bfc81d36"
+  },
+  "capabilityReality": {
+    "cyclonedxSbomGenerated": true,
+    "buildProvenanceRecorded": true,
+    "artifactSha256ManifestVerified": true,
+    "vcsCommitIdentityAvailable": false,
+    "cryptographicSigningImplemented": false,
+    "attestationImplemented": false,
+    "ciProvenanceActive": false,
+    "remoteTransparencyLogActive": false,
+    "reproducibleBuildVerified": false,
+    "localHostTools": {
+      "git": true,
+      "gpgBinaryPresent": true,
+      "gpgKeyringConfigured": false,
+      "cosign": false,
+      "slsaVerifier": false,
+      "syft": false,
+      "grype": false,
+      "openssl": false
+    },
+    "honestyNote": "No VCS commit SHA (.git absent), no signing key/cosign/in-toto attestation, no CI provenance, no transparency log (Rekor/Fulcio), and no independent cross-environment reproducible build verification exist in this workspace."
+  },
+  "unresolvedGaps": [
+    {
+      "id": "SC-GAP-01",
+      "severity": "medium",
+      "status": "open",
+      "title": "No Git repository or commit SHA available (NO_GIT_REPO)",
+      "detail": "Source identity relies on a deterministic local SHA-256 digest of build-input files rather than a signed VCS commit SHA (inherits OD-IR-10)."
+    },
+    {
+      "id": "SC-GAP-02",
+      "severity": "high",
+      "status": "open",
+      "title": "No cryptographic signing or SLSA/in-toto attestation implemented",
+      "detail": "Although gpg exists on the host OS, no project signing key or verification keyring is configured, and cosign/slsa-verifier are not installed. Manifests and SBOMs are unsigned SHA-256/SHA-512 records."
+    },
+    {
+      "id": "SC-GAP-03",
+      "severity": "medium",
+      "status": "open",
+      "title": "No CI-hosted build provenance or remote transparency log",
+      "detail": "Staged .github/workflows/governance-check.yml is inactive under NO_GIT_REPO; no Sigstore/Rekor/Fulcio publication or remote verification exists."
+    },
+    {
+      "id": "SC-GAP-04",
+      "severity": "medium",
+      "status": "open",
+      "title": "Reproducible builds not independently verified",
+      "detail": "Cross-machine, clean-container, and timestamp-independent build reproducibility have not been proven; reproducibleBuildVerified remains false."
+    },
+    {
+      "id": "SC-GAP-05",
+      "severity": "medium",
+      "status": "open",
+      "title": "Uninstalled optional/non-host OS lockfile entries lack local license metadata",
+      "detail": "Platform-specific entries present in bun.lock but absent from linux-x64 node_modules are explicitly marked UNKNOWN_UNINSTALLED in the CycloneDX SBOM."
+    },
+    {
+      "id": "SC-GAP-06",
+      "severity": "medium",
+      "status": "open",
+      "title": "Transitive weak-copyleft and attribution-required licenses pending review",
+      "detail": "Inherits F1.25 DV-GAP-03 (LIC-EX-01 lightningcss MPL-2.0, LIC-EX-02 lightningcss-linux-x64-gnu MPL-2.0, LIC-EX-03 caniuse-lite CC-BY-4.0)."
+    },
+    {
+      "id": "SC-GAP-07",
+      "severity": "low",
+      "status": "open",
+      "title": "Dedicated external SBOM/verification CLI tools not installed",
+      "detail": "syft, grype, cosign, slsa-verifier, and openssl are absent; SBOM generation and verification use zero-dependency Node.js scripts."
+    }
+  ]
+}

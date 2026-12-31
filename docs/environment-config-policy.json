@@ -1,0 +1,383 @@
+{
+  "policyVersion": "f1.16.v1",
+  "task": "F1.16 — Secure Configuration & Environment Validation",
+  "authoritativeReferences": [
+    ".env.example",
+    ".gitignore",
+    "server/config/env.ts",
+    "server.ts",
+    "vite.config.ts",
+    "server/db/drizzle.postgres.config.ts",
+    "server/db/drizzle.sqlite.config.ts",
+    "docs/architecture-boundary-policy.json",
+    "docs/engineering-standards-policy.json",
+    "docs/code-standards-static-analysis-policy.json"
+  ],
+  "environments": [
+    {
+      "id": "DEVELOPMENT",
+      "nodeEnvValue": "development",
+      "acceptedByCurrentLoader": true,
+      "purpose": "Local developer runtime with Vite middleware and optional local PostgreSQL or SQLite offline storage.",
+      "allowsLocalDefaults": true,
+      "requiresStrictSecretValidation": false,
+      "requiresTls": false
+    },
+    {
+      "id": "TEST",
+      "nodeEnvValue": "test",
+      "acceptedByCurrentLoader": true,
+      "purpose": "Automated test execution using isolated synthetic fixtures and in-memory or temporary paths.",
+      "allowsLocalDefaults": true,
+      "requiresStrictSecretValidation": false,
+      "requiresTls": false
+    },
+    {
+      "id": "STAGING",
+      "nodeEnvValue": "staging",
+      "acceptedByCurrentLoader": false,
+      "purpose": "Pre-production verification environment mirroring production secret, CORS, and TLS expectations.",
+      "allowsLocalDefaults": false,
+      "requiresStrictSecretValidation": true,
+      "requiresTls": true,
+      "gapRef": "ENV-GAP-01"
+    },
+    {
+      "id": "PRODUCTION",
+      "nodeEnvValue": "production",
+      "acceptedByCurrentLoader": true,
+      "purpose": "Live customer-facing runtime serving bundled assets via dist/server.js with strict fail-fast configuration.",
+      "allowsLocalDefaults": false,
+      "requiresStrictSecretValidation": true,
+      "requiresTls": true
+    }
+  ],
+  "loadingOrderAndPrecedence": {
+    "failFastBeforeListen": true,
+    "entryPoint": "server.ts",
+    "loaderFunction": "loadServerEnv",
+    "loaderFile": "server/config/env.ts",
+    "sourcesHighestToLowest": [
+      {
+        "priority": 1,
+        "source": "Runtime process environment (process.env)",
+        "notes": "Real environment variables injected by the host or container always take precedence over .env files."
+      },
+      {
+        "priority": 2,
+        "source": "Local .env file loaded via import 'dotenv/config'",
+        "notes": "Imported at the top of server.ts for local development convenience; gitignored and never committed."
+      },
+      {
+        "priority": 3,
+        "source": "Safe non-secret loader defaults in server/config/env.ts",
+        "notes": "Applies only to non-secret development defaults; secrets must never have hardcoded defaults."
+      }
+    ]
+  },
+  "secretHandlingRules": {
+    "frontendSecretExposureAllowed": false,
+    "allowPopulatedEnvExampleValues": false,
+    "requireGitignoreEnvPattern": true,
+    "requireGitignoreEnvExampleException": true,
+    "logSecretRedactionRequired": true,
+    "passwordBooleanOnlyExposure": true,
+    "noSecretsInSourceOrLogs": true,
+    "prohibitedViteDefineKeys": [
+      "GEMINI_API_KEY",
+      "SESSION_SIGNING_SECRET",
+      "POSTGRES_PASSWORD"
+    ],
+    "prohibitedFrontendPrefixesForSecrets": [
+      "VITE_"
+    ],
+    "startupLogAllowedFields": [
+      "port",
+      "nodeEnv"
+    ]
+  },
+  "sensitiveDomainRules": {
+    "externalServiceApiKeys": {
+      "variables": ["GEMINI_API_KEY"],
+      "rule": "Server-side only. Never exposed to frontend bundles, Vite define blocks, logs, or committed files."
+    },
+    "databaseCredentials": {
+      "variables": ["POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_HOST", "POSTGRES_PORT", "POSTGRES_DB", "POSTGRES_SSL"],
+      "rule": "Raw POSTGRES_PASSWORD must never leave the loader config boundary; expose only passwordConfigured boolean. Production must enforce TLS and non-default host/database."
+    },
+    "authAndSessionSettings": {
+      "variables": ["SESSION_SIGNING_SECRET"],
+      "rule": "High-entropy server-only signing secret. Never defaulted or logged; required in staging and production once enforced."
+    },
+    "sensitiveUrlsAndOrigins": {
+      "variables": ["ALLOWED_ORIGINS"],
+      "rule": "Exact http/https origin format without path, query, or hash. Wildcards must be rejected in staging and production."
+    },
+    "encryptionKeys": {
+      "variables": [],
+      "rule": "No dedicated KMS/envelope encryption key variable is wired yet (tracked in ENV-GAP-04). Future keys must be classified SECRET, server-only, and rotation-ready."
+    }
+  },
+  "unknownAndDeprecatedPolicy": {
+    "rejectUnknownEnvExampleKeys": true,
+    "rejectDuplicateEnvExampleKeys": true,
+    "rejectDeprecatedEnvExampleKeys": true,
+    "deprecatedVariables": []
+  },
+  "variableRegistry": [
+    {
+      "name": "AI_AUTHORITY_MODE",
+      "classification": "NON_SECRET_CONFIG",
+      "domain": "governance",
+      "inEnvExample": true,
+      "loadedByServerEnv": true,
+      "requiredIn": ["DEVELOPMENT", "TEST", "STAGING", "PRODUCTION"],
+      "type": "enum",
+      "validationRule": "Must equal 'advisory_only' (AiAuthorityLevel.AdvisoryOnly); throws on any other value.",
+      "defaultValue": "advisory_only",
+      "prohibitedDefaults": ["autonomous", "auto_approve"],
+      "frontendAllowed": false,
+      "deprecated": false,
+      "evidenceFile": "server/config/env.ts"
+    },
+    {
+      "name": "ALLOWED_ORIGINS",
+      "classification": "PUBLIC_CONFIG",
+      "domain": "http_cors",
+      "inEnvExample": true,
+      "loadedByServerEnv": true,
+      "requiredIn": ["STAGING", "PRODUCTION"],
+      "type": "comma_separated_origins",
+      "validationRule": "Comma-separated http/https origins with no path, query, or hash. Currently skips empty entries and '*' silently (see ENV-GAP-04).",
+      "defaultValue": "[]",
+      "prohibitedDefaults": ["*"],
+      "frontendAllowed": false,
+      "deprecated": false,
+      "evidenceFile": "server/config/env.ts"
+    },
+    {
+      "name": "GEMINI_API_KEY",
+      "classification": "SECRET",
+      "domain": "external_api_key",
+      "inEnvExample": true,
+      "loadedByServerEnv": false,
+      "requiredIn": ["STAGING", "PRODUCTION"],
+      "type": "secret_string",
+      "validationRule": "Must be empty in .env.example and never injected into frontend bundles. Not yet validated in loadServerEnv (see ENV-GAP-02).",
+      "defaultValue": null,
+      "prohibitedDefaults": ["any hardcoded key", "placeholder value in runtime"],
+      "frontendAllowed": false,
+      "deprecated": false,
+      "evidenceFile": ".env.example"
+    },
+    {
+      "name": "POSTGRES_DB",
+      "classification": "NON_SECRET_CONFIG",
+      "domain": "database",
+      "inEnvExample": true,
+      "loadedByServerEnv": true,
+      "requiredIn": ["STAGING", "PRODUCTION"],
+      "type": "string",
+      "validationRule": "Trimmed non-empty database name for configured PostgreSQL connections. Dev default must not be used in production (see ENV-GAP-03).",
+      "defaultValue": "distrova_phase2_dev",
+      "prohibitedDefaults": [],
+      "frontendAllowed": false,
+      "deprecated": false,
+      "evidenceFile": "server/config/env.ts"
+    },
+    {
+      "name": "POSTGRES_HOST",
+      "classification": "NON_SECRET_CONFIG",
+      "domain": "database",
+      "inEnvExample": true,
+      "loadedByServerEnv": true,
+      "requiredIn": ["STAGING", "PRODUCTION"],
+      "type": "hostname",
+      "validationRule": "Trimmed PostgreSQL host. Defaults to localhost in dev; production must require explicit host (see ENV-GAP-03).",
+      "defaultValue": "localhost",
+      "prohibitedDefaults": [],
+      "frontendAllowed": false,
+      "deprecated": false,
+      "evidenceFile": "server/config/env.ts"
+    },
+    {
+      "name": "POSTGRES_PASSWORD",
+      "classification": "SECRET",
+      "domain": "database",
+      "inEnvExample": true,
+      "loadedByServerEnv": true,
+      "requiredIn": ["STAGING", "PRODUCTION"],
+      "type": "secret_string",
+      "validationRule": "Never exposed by loadServerEnv; represented solely by boolean passwordConfigured.",
+      "defaultValue": null,
+      "prohibitedDefaults": ["password", "postgres", "admin", "changeme"],
+      "frontendAllowed": false,
+      "deprecated": false,
+      "evidenceFile": "server/config/env.ts"
+    },
+    {
+      "name": "POSTGRES_PORT",
+      "classification": "NON_SECRET_CONFIG",
+      "domain": "database",
+      "inEnvExample": true,
+      "loadedByServerEnv": true,
+      "requiredIn": [],
+      "type": "integer_port",
+      "validationRule": "Strict unsigned integer in range 1..65535; throws on invalid format or range.",
+      "defaultValue": "5432",
+      "prohibitedDefaults": [],
+      "frontendAllowed": false,
+      "deprecated": false,
+      "evidenceFile": "server/config/env.ts"
+    },
+    {
+      "name": "POSTGRES_SSL",
+      "classification": "NON_SECRET_CONFIG",
+      "domain": "database",
+      "inEnvExample": true,
+      "loadedByServerEnv": true,
+      "requiredIn": ["STAGING", "PRODUCTION"],
+      "type": "boolean",
+      "validationRule": "Accepts 'true', '1', 'false', '0' (case-insensitive); throws otherwise. Currently defaults false even in production (see ENV-GAP-03).",
+      "defaultValue": "false",
+      "prohibitedDefaults": [],
+      "frontendAllowed": false,
+      "deprecated": false,
+      "evidenceFile": "server/config/env.ts"
+    },
+    {
+      "name": "POSTGRES_USER",
+      "classification": "NON_SECRET_CONFIG",
+      "domain": "database",
+      "inEnvExample": true,
+      "loadedByServerEnv": true,
+      "requiredIn": ["STAGING", "PRODUCTION"],
+      "type": "string",
+      "validationRule": "Trimmed database username; combined with password and db name to derive postgres.isConfigured.",
+      "defaultValue": "",
+      "prohibitedDefaults": [],
+      "frontendAllowed": false,
+      "deprecated": false,
+      "evidenceFile": "server/config/env.ts"
+    },
+    {
+      "name": "SESSION_SIGNING_SECRET",
+      "classification": "SECRET",
+      "domain": "auth_session",
+      "inEnvExample": true,
+      "loadedByServerEnv": false,
+      "requiredIn": ["STAGING", "PRODUCTION"],
+      "type": "secret_string",
+      "validationRule": "Must be empty in .env.example and never logged or exposed to frontend. Not yet validated in loadServerEnv (see ENV-GAP-02).",
+      "defaultValue": null,
+      "prohibitedDefaults": ["secret", "dev-secret", "changeme"],
+      "frontendAllowed": false,
+      "deprecated": false,
+      "evidenceFile": ".env.example"
+    },
+    {
+      "name": "SQLITE_OFFLINE_PATH",
+      "classification": "NON_SECRET_CONFIG",
+      "domain": "database_offline",
+      "inEnvExample": true,
+      "loadedByServerEnv": true,
+      "requiredIn": [],
+      "type": "filesystem_path",
+      "validationRule": "Defaults when undefined; throws when explicitly set to empty string or contains null byte.",
+      "defaultValue": "./data/distrova-offline.sqlite",
+      "prohibitedDefaults": [],
+      "frontendAllowed": false,
+      "deprecated": false,
+      "evidenceFile": "server/config/env.ts"
+    },
+    {
+      "name": "NODE_ENV",
+      "classification": "PUBLIC_CONFIG",
+      "domain": "runtime",
+      "inEnvExample": false,
+      "loadedByServerEnv": true,
+      "requiredIn": ["STAGING", "PRODUCTION"],
+      "type": "enum",
+      "validationRule": "Currently accepts 'development', 'test', 'production' only (missing 'staging'; see ENV-GAP-01).",
+      "defaultValue": "development",
+      "prohibitedDefaults": [],
+      "frontendAllowed": false,
+      "deprecated": false,
+      "evidenceFile": "server/config/env.ts"
+    },
+    {
+      "name": "PORT",
+      "classification": "PUBLIC_CONFIG",
+      "domain": "runtime",
+      "inEnvExample": false,
+      "loadedByServerEnv": true,
+      "requiredIn": [],
+      "type": "integer_port",
+      "validationRule": "Strict unsigned integer in range 1..65535; defaults to 3000.",
+      "defaultValue": "3000",
+      "prohibitedDefaults": [],
+      "frontendAllowed": false,
+      "deprecated": false,
+      "evidenceFile": "server/config/env.ts"
+    },
+    {
+      "name": "DISABLE_HMR",
+      "classification": "NON_SECRET_CONFIG",
+      "domain": "dev_tooling",
+      "inEnvExample": false,
+      "loadedByServerEnv": false,
+      "requiredIn": [],
+      "type": "boolean_flag",
+      "validationRule": "Read only by vite.config.ts to disable HMR and file watching when set to 'true'.",
+      "defaultValue": "false",
+      "prohibitedDefaults": [],
+      "frontendAllowed": false,
+      "deprecated": false,
+      "evidenceFile": "vite.config.ts"
+    }
+  ],
+  "unresolvedGaps": [
+    {
+      "id": "ENV-GAP-01",
+      "severity": "medium",
+      "status": "open",
+      "title": "STAGING environment value not yet accepted by parseNodeEnv",
+      "detail": "server/config/env.ts parseNodeEnv() accepts only 'development', 'test', and 'production'. Adding 'staging' requires coordinated runtime and policy rollout."
+    },
+    {
+      "id": "ENV-GAP-02",
+      "severity": "high",
+      "status": "open",
+      "title": "GEMINI_API_KEY and SESSION_SIGNING_SECRET are not yet validated by loadServerEnv",
+      "detail": "Both SECRET keys exist in .env.example, but server/config/env.ts does not yet parse, length-check, or enforce them at startup in staging/production."
+    },
+    {
+      "id": "ENV-GAP-03",
+      "severity": "high",
+      "status": "open",
+      "title": "Production PostgreSQL TLS and non-default host/DB guards are not enforced",
+      "detail": "POSTGRES_SSL defaults to false, POSTGRES_HOST to 'localhost', and POSTGRES_DB to 'distrova_phase2_dev' even when NODE_ENV=production. Live PostgreSQL verification remains pending (realPostgresVerified=false, OD-IR-01..06)."
+    },
+    {
+      "id": "ENV-GAP-04",
+      "severity": "medium",
+      "status": "open",
+      "title": "ALLOWED_ORIGINS silently drops '*' and no encryption-key variable is wired",
+      "detail": "parseAllowedOrigins() skips '*' entries instead of rejecting them in staging/production, and no KMS/envelope encryption-key variable is configured yet."
+    },
+    {
+      "id": "ENV-GAP-05",
+      "severity": "medium",
+      "status": "open",
+      "title": "No centralized secret manager, rotation workflow, or runtime log-redaction middleware",
+      "detail": "Environment loading is unit-tested locally via server/config/env.ts, but managed secret injection, rotation, and HTTP/logger redaction middleware are not yet implemented."
+    },
+    {
+      "id": "ENV-GAP-06",
+      "severity": "low",
+      "status": "open",
+      "title": "CI governance workflow staged/inactive and human owners pending under NO_GIT_REPO",
+      "detail": ".github/workflows/governance-check.yml remains staged/inactive with human owner handles pending under NO_GIT_REPO (OD-IR-10)."
+    }
+  ]
+}

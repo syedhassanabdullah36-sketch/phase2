@@ -1,0 +1,429 @@
+{
+  "standardsVersion": "f1.12.v1",
+  "description": "Enforceable cross-module transaction ownership, consistency models, financial/inventory integrity rules, and data ownership restrictions anchored to F1.03-F1.11 evidence. Zero fabricated PostgreSQL ACID, outbox/inbox, distributed 2PC, tax-engine, or live financial-posting guarantees.",
+  "transactionOwnership": {
+    "singleModuleBoundaries": [
+      {
+        "id": "TX-BOUND-01",
+        "ownerModuleId": "mod.core-distribution.catalogue",
+        "boundaryName": "Product Catalogue & Taxonomy Mutations",
+        "consistencyModel": "STRONG_WITHIN_TRANSACTION",
+        "implementationStatus": "IMPLEMENTED_IN_MEMORY",
+        "authoritativeDataKeys": [
+          "product_catalogue",
+          "taxonomy_categories_units_packaging_barcodes"
+        ],
+        "isolationAndLocking": "Single-process in-memory expectedVersion optimistic concurrency and scoped [tenantId, operation, idempotencyKey] deduplication; no PostgreSQL ACID or RLS yet.",
+        "evidenceFile": "server/modules/core-distribution/catalogue/barcodes/service.ts",
+        "evidenceToken": "expectedVersion",
+        "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+      },
+      {
+        "id": "TX-BOUND-02",
+        "ownerModuleId": "mod.core-distribution.inventory",
+        "boundaryName": "Append-Only Stock Ledger Posting & Reversal",
+        "consistencyModel": "STRONG_WITHIN_TRANSACTION",
+        "implementationStatus": "IMPLEMENTED_IN_MEMORY",
+        "authoritativeDataKeys": [
+          "stock_ledger_posting_and_reversal",
+          "batch_identity_and_physical_fefo"
+        ],
+        "isolationAndLocking": "LedgerCommitBundle atomic-bundle contract with canonical LedgerLockKey ordering (idempotency < reversal < product < batch); in-memory repository only.",
+        "evidenceFile": "server/modules/core-distribution/inventory/repository.ts",
+        "evidenceToken": "LedgerCommitBundle",
+        "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+      },
+      {
+        "id": "TX-BOUND-03",
+        "ownerModuleId": "mod.core-distribution.inventory",
+        "boundaryName": "Reservation Lifecycle & Allocation Store",
+        "consistencyModel": "STRONG_WITHIN_TRANSACTION",
+        "implementationStatus": "IMPLEMENTED_IN_MEMORY",
+        "authoritativeDataKeys": [
+          "reservation_lifecycle_and_allocation",
+          "warehouse_identity_and_availability"
+        ],
+        "isolationAndLocking": "Disjoint from StockLedgerRepository; no shared ACID database transaction exists with stock_ledger_posting_and_reversal (P3_5_HIGH_01_UNRESOLVED).",
+        "evidenceFile": "server/modules/core-distribution/inventory/reservationLedgerCoordinator.ts",
+        "evidenceToken": "fail_closed_require_atomic_tx",
+        "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+      },
+      {
+        "id": "TX-BOUND-04",
+        "ownerModuleId": "mod.server.db",
+        "boundaryName": "Driver-Agnostic Transactional UnitOfWork Skeleton",
+        "consistencyModel": "STRONG_WITHIN_TRANSACTION",
+        "implementationStatus": "IMPLEMENTED_CONTRACT_ONLY",
+        "authoritativeDataKeys": [],
+        "isolationAndLocking": "Canonical 7-tier lock ordering (tiers 0..6 subsuming LedgerLockKey), READ COMMITTED / REPEATABLE READ contract, AsyncLocalStorage nested-tx guard, and fail-closed UnavailablePostgresDriverAdapter (realPostgresVerified=false).",
+        "evidenceFile": "server/db/unitOfWork.ts",
+        "evidenceToken": "TransactionalUnitOfWork",
+        "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+      },
+      {
+        "id": "TX-BOUND-05",
+        "ownerModuleId": "mod.server.sales",
+        "boundaryName": "Sales Order & Invoice Eligibility Governance",
+        "consistencyModel": "STRONG_WITHIN_TRANSACTION",
+        "implementationStatus": "CONTRACT_ONLY_NON_PERSISTENT",
+        "authoritativeDataKeys": [
+          "sales_order_workflow_state"
+        ],
+        "isolationAndLocking": "Pure deterministic eligibility and snapshot-integrity governance (p6.15.v1) referencing TransactionalUnitOfWork lock keys; zero live invoice persistence or tax engine.",
+        "evidenceFile": "server/sales/invoiceGovernance.ts",
+        "evidenceToken": "INVOICE_GOVERNANCE_VERSION",
+        "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+      },
+      {
+        "id": "TX-BOUND-06",
+        "ownerModuleId": "mod.server.warehouse",
+        "boundaryName": "Warehouse Execution Governance & Reliability Helpers",
+        "consistencyModel": "STRONG_WITHIN_TRANSACTION",
+        "implementationStatus": "PURE_GOVERNANCE_NON_POSTING",
+        "authoritativeDataKeys": [],
+        "isolationAndLocking": "Non-posting evaluators and pure state-machine helpers; WAREHOUSE_POSTING_DISABLED enforced on all mutations.",
+        "evidenceFile": "server/warehouse/reliabilityFoundation.ts",
+        "evidenceToken": "WAREHOUSE_POSTING_DISABLED",
+        "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+      }
+    ],
+    "permittedCrossModuleCoordination": [
+      {
+        "id": "COORD-01",
+        "pattern": "FAIL_CLOSED_TWO_REPOSITORY_GUARD",
+        "sourceModuleId": "mod.core-distribution.inventory",
+        "targetModuleId": "mod.core-distribution.inventory",
+        "description": "ReservationLedgerCoordinator defaults to fail_closed_require_atomic_tx (status: blocked_no_atomic_transaction) without mutating stock or reservations. Its verified_idempotent_two_step_local_only mode is strictly for local verification with atomicityGuaranteed=false and isProductionSafe=false.",
+        "evidenceFile": "server/modules/core-distribution/inventory/reservationLedgerCoordinator.ts",
+        "evidenceToken": "atomicityGuaranteed: false"
+      },
+      {
+        "id": "COORD-02",
+        "pattern": "READ_ONLY_INJECTED_ADAPTER",
+        "sourceModuleId": "mod.core-distribution.inventory",
+        "targetModuleId": "mod.core-distribution.catalogue",
+        "interactionId": "IX-25",
+        "description": "Composition root injects baseUnitResolver (read-only lookup) from catalogue into inventory without granting cross-module write access.",
+        "evidenceFile": "server/app.ts",
+        "evidenceToken": "baseUnitResolver"
+      },
+      {
+        "id": "COORD-03",
+        "pattern": "TYPE_ONLY_LOCK_AND_RESOLVER_REUSE",
+        "sourceModuleId": "mod.server.db",
+        "targetModuleId": "mod.core-distribution.inventory",
+        "interactionId": "IX-17",
+        "description": "UnitOfWork reuses LedgerLockKey as a type-only contract (AE-05) so future PostgreSQL lock ordering aligns with P3.3 without runtime cross-boundary coupling.",
+        "evidenceFile": "server/db/unitOfWork.ts",
+        "evidenceToken": "LedgerLockKey"
+      }
+    ],
+    "prohibitedAssumptions": {
+      "distributedTwoPhaseCommitAllowed": false,
+      "crossModuleAcidClaimAllowed": false,
+      "crossRepositoryAtomicClaimAllowed": false,
+      "realPostgresVerified": false,
+      "notes": "Cross-module 2PC/XA, distributed ACID transactions, and shared PostgreSQL transactions across disjoint repositories are strictly prohibited until backed by live PostgreSQL driver integration tests."
+    }
+  },
+  "consistencyModels": [
+    {
+      "id": "STRONG_WITHIN_TRANSACTION",
+      "description": "Linearizable/atomic state transitions inside a single owning module's transaction boundary. Currently enforced in-memory only; durable ACID awaits live PostgreSQL (OD-IR-01..06, RC-DB-01).",
+      "scope": "SINGLE_OWNING_MODULE_ONLY",
+      "currentReality": "IN_MEMORY_OR_CONTRACT_ONLY_NO_LIVE_POSTGRES"
+    },
+    {
+      "id": "EVENTUAL_ASYNC_BOUNDARY",
+      "description": "Cross-module updates propagated asynchronously via DomainEventEnvelope with idempotent consumers. Aligned with F1.11 (exactlyOnceClaimAllowed=false).",
+      "scope": "CROSS_MODULE_ASYNC_BOUNDARY",
+      "currentReality": "IN_MEMORY_NON_DURABLE_BUS_ZERO_WIRED_SUBSCRIBERS"
+    },
+    {
+      "id": "READ_MODEL_PROJECTION",
+      "description": "Derived read-only balances and visibility projections rebuilt or caught up idempotently from immutable authoritative ledger sequences (checkpointed via sourceMaxSequence).",
+      "scope": "DERIVED_READ_MODELS",
+      "currentReality": "IN_MEMORY_SINGLE_PROCESS_MUTEX_REBUILDABLE"
+    }
+  ],
+  "transactionRules": [
+    {
+      "id": "TC-01",
+      "name": "Atomicity and Rollback",
+      "requirement": "Single-module mutations commit as one atomic bundle (e.g., LedgerCommitBundle) or roll back cleanly. Failed rollbacks discard the connection (connectionDiscarded=true). Nested independent transactions are blocked via AsyncLocalStorage.",
+      "enforcementStatus": "CONTRACT_AND_IN_MEMORY_ONLY"
+    },
+    {
+      "id": "TC-02",
+      "name": "Idempotent Writes",
+      "requirement": "State-mutating commands require non-empty idempotencyKey scoped by [tenantId, operation, idempotencyKey] with requestHash conflict detection on payload mismatch.",
+      "enforcementStatus": "IN_MEMORY_ONLY_NO_DURABLE_IDEMPOTENCY_STORE"
+    },
+    {
+      "id": "TC-03",
+      "name": "Duplicate Transaction Prevention",
+      "requirement": "Target PostgreSQL schema must enforce UNIQUE (tenant_id, operation, idempotency_key), UNIQUE (tenant_id, product_id, sequence), partial unique opening_stock, and UNIQUE (tenant_id, reverses_transaction_id).",
+      "enforcementStatus": "POLICY_AND_IN_MEMORY_ONLY_NO_POSTGRES_CONSTRAINTS"
+    },
+    {
+      "id": "TC-04",
+      "name": "Optimistic Concurrency and Conflict Detection",
+      "requirement": "Mutable master-data updates require expectedVersion positive-integer checks and reject stale writes with version conflict metadata (target SQL: WHERE id = $1 AND tenant_id = $2 AND version = $3).",
+      "enforcementStatus": "IN_MEMORY_ONLY_NO_POSTGRES_VERSION_LOCK"
+    },
+    {
+      "id": "TC-05",
+      "name": "Isolation and Race-Condition Prevention",
+      "requirement": "Acquire locks strictly in canonical 7-tier order (idempotency < approval < customer_credit_account < invoice_sequence_series < sales_order < reservation < stock_reversal < product < batch). Isolation target: READ COMMITTED / REPEATABLE READ. Single-process mutexes in projectionService do not protect multi-process deployments.",
+      "enforcementStatus": "CONTRACT_AND_SINGLE_PROCESS_ONLY"
+    },
+    {
+      "id": "TC-06",
+      "name": "Cross-Module Referential Integrity",
+      "requirement": "No module may directly mutate another module's backing store or hold hidden cross-module write locks. Cross-module references must be validated via read-only injected interfaces (e.g., IX-25 baseUnitResolver) or verified immutable snapshot digests.",
+      "enforcementStatus": "ENFORCED_BY_BOUNDARY_RULES_AND_READ_ONLY_ADAPTERS"
+    }
+  ],
+  "financialAndInventoryIntegrity": [
+    {
+      "id": "FI-01",
+      "name": "No Silent Modification of Posted Transactions",
+      "requirement": "Posted stock ledger transactions/movements and finalized invoices/credit notes are append-only and immutable. Edit or delete operations on posted records are prohibited.",
+      "evidenceFile": "server/modules/core-distribution/inventory/repository.ts",
+      "evidenceToken": "LedgerCommitBundle"
+    },
+    {
+      "id": "FI-02",
+      "name": "Controlled Reversal and Adjustment",
+      "requirement": "Corrections require separate, explicitly authorized, traceable reversal or adjustment transactions with single-reversal protection. Credit notes are linked to verified return/compensation snapshots and are never silently treated as cash refunds.",
+      "evidenceFile": "server/sales/invoiceGovernance.ts",
+      "evidenceToken": "CREDIT_NOTE_TERMINAL_STATES"
+    },
+    {
+      "id": "FI-03",
+      "name": "Stock Movement Traceability",
+      "requirement": "Every movement records explicit direction, positive exact BigInt quantity (QUANTITY_SCALE = 1000, zero floats), tenantId, productId, sequence, correlationId, and optional batch-linked legs.",
+      "evidenceFile": "src/shared/constants.ts",
+      "evidenceToken": "QUANTITY_SCALE"
+    },
+    {
+      "id": "FI-04",
+      "name": "Financial Ledger Consistency",
+      "requirement": "All monetary calculations use exact BigInt paisa arithmetic (zero floating-point math). Unknown tax/GST/FBR rules are never coerced to zero and live invoice persistence or tax determination engines are not invented.",
+      "evidenceFile": "src/shared/money.ts",
+      "evidenceToken": "PaisaAmount"
+    },
+    {
+      "id": "FI-05",
+      "name": "Audit Evidence and Reconciliation",
+      "requirement": "All mutations preserve tenantId, actorId, correlationId, and occurredAt. Read-only reconciliation computes exact BigInt diffs without mutating authoritative ledgers; repairs require explicit authorization. AI actors are blocked from mutating UnitOfWork (AI_AUTHORITY_MODE=advisory_only).",
+      "evidenceFile": "server/modules/core-distribution/inventory/projectionService.ts",
+      "evidenceToken": "StockBalanceProjectionService"
+    }
+  ],
+  "failureRecoveryAndPartialCompletion": {
+    "failClosedDefault": "Unbacked or disjoint cross-repository writes fail closed (e.g., ReservationLedgerCoordinator returns blocked_no_atomic_transaction; UnavailablePostgresDriverAdapter returns NO_AUTHORITATIVE_DATABASE).",
+    "partialCompletionTracking": "Two-step local-only coordination records explicit link states (ledger_posted_pending_reservation, reconciliation_required, completed) and never marks a reservation consumed without verified ledger equality.",
+    "retryEligibility": "UnitOfWork allows bounded retries (maxRetries 0..5) ONLY after clean rollback and undiscarded connection for retryable PostgreSQL SQLSTATE codes 40001 (serialization_failure) and 40P01 (deadlock_detected).",
+    "rollbackFailureHandling": "If ROLLBACK fails, connectionDiscarded is set to true, retry is disabled, and the pool must destroy the connection rather than reuse it.",
+    "reconciliationPath": "Read-only reconciliation flags discrepancies with exact BigInt diffs; repairs require separate human-authorized, auditable transactions."
+  },
+  "outboxInboxAndRuntimeStatus": {
+    "inMemoryEventBus": {
+      "implementationStatus": "IMPLEMENTED_IN_MEMORY",
+      "evidenceFile": "server/events/eventBus.ts",
+      "evidenceToken": "DomainEventBus",
+      "note": "Aligned with F1.11: non-durable in-process sequential dispatch with MAX_SEEN_KEYS=5000 dedupe; 0 wired subscribers."
+    },
+    "unitOfWorkSkeleton": {
+      "implementationStatus": "IMPLEMENTED_CONTRACT_ONLY",
+      "evidenceFile": "server/db/unitOfWork.ts",
+      "evidenceToken": "UnavailablePostgresDriverAdapter",
+      "note": "Driver-agnostic 7-tier lock & lifecycle contract; realPostgresVerified=false."
+    },
+    "transactionalOutbox": {
+      "implementationStatus": "NOT_IMPLEMENTED",
+      "note": "Pure helper state transitions exist in server/warehouse/reliabilityFoundation.ts (ALLOWED_OUTBOX_TRANSITIONS), but zero live outbox table or relay worker exists."
+    },
+    "consumerInboxDedupe": {
+      "implementationStatus": "NOT_IMPLEMENTED",
+      "note": "Zero durable consumer inbox or persistent deduplication store exists (aligned with F1.11 EV-GAP-02)."
+    },
+    "livePostgresAcid": {
+      "implementationStatus": "NOT_IMPLEMENTED",
+      "note": "Zero PostgreSQL driver, migrations directory, or RLS policies active (RC-DB-01, OD-IR-01..06)."
+    },
+    "durableIdempotencyStore": {
+      "implementationStatus": "NOT_IMPLEMENTED",
+      "note": "Only non-production in-memory idempotency stores exist (RC-IDEM-01)."
+    },
+    "invoiceAndFinancialPostingPersistence": {
+      "implementationStatus": "NOT_IMPLEMENTED",
+      "note": "Pure eligibility governance p6.15.v1 only; NO_INVOICE_PERSISTENCE_SCHEMA and NO_GLOBAL_DUPLICATE_INVOICE_AUTHORITY remain open."
+    },
+    "liveTaxDeterminationEngine": {
+      "implementationStatus": "NOT_IMPLEMENTED",
+      "note": "NO_TAX_DETERMINATION_ENGINE remains open; tax rates/exemptions are never invented or coerced to zero."
+    }
+  },
+  "dataOwnershipMatrix": [
+    {
+      "dataKey": "product_catalogue",
+      "ownerModuleId": "mod.core-distribution.catalogue",
+      "authorityLevel": "AUTHORITATIVE_IN_MEMORY",
+      "consistencyModel": "STRONG_WITHIN_TRANSACTION",
+      "writeRestriction": "OWNER_MODULE_ONLY",
+      "readAccessPattern": "HTTP /api/catalogue/* or injected read-only adapter",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "dataKey": "taxonomy_categories_units_packaging_barcodes",
+      "ownerModuleId": "mod.core-distribution.catalogue",
+      "authorityLevel": "AUTHORITATIVE_IN_MEMORY",
+      "consistencyModel": "STRONG_WITHIN_TRANSACTION",
+      "writeRestriction": "OWNER_MODULE_ONLY",
+      "readAccessPattern": "HTTP /api/catalogue/* or injected read-only adapter (e.g., IX-25 baseUnitResolver)",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "dataKey": "stock_ledger_posting_and_reversal",
+      "ownerModuleId": "mod.core-distribution.inventory",
+      "authorityLevel": "AUTHORITATIVE_IN_MEMORY",
+      "consistencyModel": "STRONG_WITHIN_TRANSACTION",
+      "writeRestriction": "OWNER_MODULE_APPEND_ONLY_NO_DIRECT_EXTERNAL_WRITE",
+      "readAccessPattern": "HTTP /api/inventory/* or derived StockBalanceProjectionService",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "dataKey": "batch_identity_and_physical_fefo",
+      "ownerModuleId": "mod.core-distribution.inventory",
+      "authorityLevel": "AUTHORITATIVE_IN_MEMORY",
+      "consistencyModel": "STRONG_WITHIN_TRANSACTION",
+      "writeRestriction": "OWNER_MODULE_ONLY",
+      "readAccessPattern": "HTTP /api/inventory/* or derived BatchBalanceProjectionService",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "dataKey": "reservation_lifecycle_and_allocation",
+      "ownerModuleId": "mod.core-distribution.inventory",
+      "authorityLevel": "AUTHORITATIVE_IN_MEMORY",
+      "consistencyModel": "STRONG_WITHIN_TRANSACTION",
+      "writeRestriction": "OWNER_MODULE_ONLY_DISJOINT_FROM_STOCK_LEDGER_TX",
+      "readAccessPattern": "Controlled coordinator or inventory read APIs",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "dataKey": "warehouse_identity_and_availability",
+      "ownerModuleId": "mod.core-distribution.inventory",
+      "authorityLevel": "AUTHORITATIVE_IN_MEMORY",
+      "consistencyModel": "READ_MODEL_PROJECTION",
+      "writeRestriction": "OWNER_MODULE_ONLY_WAREHOUSE_POSTING_DISABLED",
+      "readAccessPattern": "HTTP /api/warehouses/* or WarehouseStockProjectionService",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "dataKey": "distribution_transfer_and_custody",
+      "ownerModuleId": "mod.core-distribution.inventory",
+      "authorityLevel": "READ_ONLY_NON_POSTING",
+      "consistencyModel": "READ_MODEL_PROJECTION",
+      "writeRestriction": "NO_POSTING_READ_ONLY",
+      "readAccessPattern": "HTTP /api/distribution/* (fail-closed read-only)",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "dataKey": "sales_order_workflow_state",
+      "ownerModuleId": "mod.server.sales",
+      "authorityLevel": "CONTRACT_ONLY_NON_PERSISTENT",
+      "consistencyModel": "STRONG_WITHIN_TRANSACTION",
+      "writeRestriction": "NON_PERSISTENT_PURE_GOVERNANCE_ONLY",
+      "readAccessPattern": "HTTP /api/sales-command-centre/status (read-only 501 for live reads)",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "dataKey": "canonical_5_domain_manifest",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "authorityLevel": "AUTHORITATIVE_CONTRACT",
+      "consistencyModel": "STRONG_WITHIN_TRANSACTION",
+      "writeRestriction": "GOVERNANCE_CHANGE_CONTROL_ONLY",
+      "readAccessPattern": "Isomorphic import from src/shared/domains.ts",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "dataKey": "money_and_quantity_precision_rules",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "authorityLevel": "AUTHORITATIVE_CONTRACT",
+      "consistencyModel": "STRONG_WITHIN_TRANSACTION",
+      "writeRestriction": "GOVERNANCE_CHANGE_CONTROL_ONLY",
+      "readAccessPattern": "Isomorphic import from src/shared/money.ts and src/shared/constants.ts",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "dataKey": "cross_domain_integration_contract_envelope",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "authorityLevel": "CONTRACT_ONLY",
+      "consistencyModel": "EVENTUAL_ASYNC_BOUNDARY",
+      "writeRestriction": "DEEP_IMPORT_CONTRACT_ONLY_NOT_BARREL",
+      "readAccessPattern": "Deep import from src/shared/* (AB-08 frozen barrel)",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "dataKey": "p8_delivery_lock_5_75",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "authorityLevel": "AUTHORITATIVE_CONTRACT",
+      "consistencyModel": "STRONG_WITHIN_TRANSACTION",
+      "writeRestriction": "LOCKED_READ_ONLY_CONTRACT",
+      "readAccessPattern": "Deep import from src/shared/* (DELIVERY_LOCK_SUB_TIER = 5.75)",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    }
+  ],
+  "unresolvedGaps": [
+    {
+      "id": "TX-GAP-01",
+      "status": "OPEN",
+      "title": "No live PostgreSQL driver, ACID transactions, migrations, or RLS policies",
+      "evidence": "realPostgresVerified=false across server/db/unitOfWork.ts (RC-DB-01, OD-IR-01..06)."
+    },
+    {
+      "id": "TX-GAP-02",
+      "status": "OPEN",
+      "title": "Disjoint StockLedgerRepository and ReservationRepository transactions",
+      "evidence": "reservationLedgerCoordinator.ts defaults fail-closed to blocked_no_atomic_transaction (P3_5_HIGH_01_UNRESOLVED)."
+    },
+    {
+      "id": "TX-GAP-03",
+      "status": "OPEN",
+      "title": "No durable transactional outbox table, relay worker, or consumer inbox store",
+      "evidence": "Aligned with F1.11 EV-GAP-01 and EV-GAP-02; pure helpers only in reliabilityFoundation.ts (OD-IR-03, OD-IR-T0)."
+    },
+    {
+      "id": "TX-GAP-04",
+      "status": "OPEN",
+      "title": "No durable idempotency store or cross-process concurrency locks",
+      "evidence": "RC-IDEM-01 open; projectionService.ts notes single-process async mutex limitation."
+    },
+    {
+      "id": "TX-GAP-05",
+      "status": "OPEN",
+      "title": "No live invoice persistence schema, duplicate invoice authority, or tax determination engine",
+      "evidence": "server/sales/invoiceGovernance.ts declares NO_INVOICE_PERSISTENCE_SCHEMA, NO_GLOBAL_DUPLICATE_INVOICE_AUTHORITY, and NO_TAX_DETERMINATION_ENGINE (P6-OD-04, P6-OD-05)."
+    },
+    {
+      "id": "TX-GAP-06",
+      "status": "OPEN",
+      "title": "Warehouse posting disabled and distribution reconciliation KPI module unmounted",
+      "evidence": "WAREHOUSE_POSTING_DISABLED enforced; distributionReconciliationRecoveryKpi.ts unmounted (OBS-P3713-03)."
+    },
+    {
+      "id": "TX-GAP-07",
+      "status": "OPEN",
+      "title": "Zero event subscribers wired and non-durable in-memory event bus",
+      "evidence": "Aligned with F1.11 EV-GAP-04; 0 domainEventBus.register() calls exist in server/."
+    },
+    {
+      "id": "TX-GAP-08",
+      "status": "OPEN",
+      "title": "Human owner handles pending and no remote Git hosting repository",
+      "evidence": "All transaction boundaries and data ownership records carry PENDING_OWNER_ASSIGNMENT under NO_GIT_REPO (OD-IR-10)."
+    }
+  ]
+}

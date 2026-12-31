@@ -1,0 +1,252 @@
+{
+  "standardsVersion": "f1.11.v1",
+  "description": "Enforceable asynchronous events and messaging standards for DISTROVA anchored to F1.03-F1.10 evidence. Zero fabricated brokers, subscribers, transactional outboxes, consumer inboxes, DLQs, or exactly-once delivery guarantees.",
+  "eventClassifications": [
+    {
+      "id": "DOMAIN_EVENT",
+      "description": "Immutable fact emitted after a state change inside a single bounded module (e.g., product, taxonomy, inventory ledger events).",
+      "namingConvention": "<domain>.<entity>.<past_tense_verb>",
+      "ownerRequirement": "Single owning module in F1.04."
+    },
+    {
+      "id": "INTEGRATION_EVENT",
+      "description": "Cross-domain or external-facing event contract carrying versioned, minimal, non-sensitive payloads for decoupled downstream consumers.",
+      "namingConvention": "<domain>.<contract>.<event>.v<integer>",
+      "ownerRequirement": "Single F1.04 producer owner with explicit F1.08 schema registry entry."
+    },
+    {
+      "id": "INTERNAL_ASYNC_COMMAND",
+      "description": "Asynchronous directive targeting a single designated consumer inside the platform; distinct from broadcast facts.",
+      "namingConvention": "<target_module>.<command_verb>",
+      "ownerRequirement": "Single consumer owner with explicit idempotency key."
+    },
+    {
+      "id": "NOTIFICATION",
+      "description": "Advisory alert or informational message that triggers human awareness without mutating authoritative business ledgers.",
+      "namingConvention": "<domain>.notification.<topic>",
+      "ownerRequirement": "Single emitting module; must never carry credentials or authoritative mutation authority."
+    }
+  ],
+  "envelopeRequirements": {
+    "contractFile": "src/shared/events.ts",
+    "contractType": "DomainEventEnvelope",
+    "requiredFields": [
+      "eventId",
+      "eventType",
+      "schemaVersion",
+      "sourceDomain",
+      "tenantId",
+      "actorId",
+      "occurredAt",
+      "correlationId",
+      "idempotencyKey",
+      "payload"
+    ],
+    "optionalFields": ["causationId"]
+  },
+  "producerConsumerGovernance": {
+    "producerResponsibilities": [
+      "Emit valid DomainEventEnvelope with required tenantId, actorId, correlationId, idempotencyKey, and integer schemaVersion.",
+      "Never emit secrets, passwords, access tokens, or unapproved raw PII inside event payloads.",
+      "Never claim durable delivery until a transactional outbox replaces in-memory DomainEventBus publishing."
+    ],
+    "consumerResponsibilities": [
+      "Validate tenantId, eventType, and schemaVersion before handling.",
+      "Implement idempotent deduplication keyed by [tenantId, eventType, idempotencyKey] so duplicate delivery is safe.",
+      "Ignore additive unknown payload fields (tolerant reader) and isolate failures without corrupting sibling subscribers."
+    ],
+    "subscriptionGovernance": "All future domainEventBus.register() subscriptions must be registered in F1.04 ownership and F1.06 interaction contracts. Current wired subscriber count in server/: 0."
+  },
+  "deliverySemantics": {
+    "atMostOnce": "Current in-memory DomainEventBus behavior if process crashes or publish throws after repository write (no durable outbox rollback).",
+    "atLeastOnce": "Target standard once a durable transactional outbox and message relay are implemented (OD-IR-03, OD-IR-T0).",
+    "effectivelyOnceViaIdempotentConsumer": "Required target pattern combining at-least-once delivery with durable consumer inbox deduplication keyed on [tenantId, eventType, idempotencyKey].",
+    "exactlyOnceClaimAllowed": false,
+    "exactlyOnceProhibitionNote": "Unsupported distributed exactly-once delivery claims are strictly prohibited.",
+    "currentBusDeliveryReality": "IN_MEMORY_NON_DURABLE_SEQUENTIAL_NO_OUTBOX"
+  },
+  "orderingReplayRetention": {
+    "ordering": "No global total ordering guaranteed. Target standard: per-tenant / per-aggregate ordering where durable infrastructure supports partition keys.",
+    "duplicateDelivery": "Consumers must assume duplicates can occur. Current bus uses producer-side in-memory seenIdempotencyKeys capped at MAX_SEEN_KEYS=5000 (non-durable).",
+    "replay": "Replay is allowed only for idempotent consumers with preserved occurredAt, correlationId, and original eventId. No replay worker currently exists.",
+    "retention": "UNSPECIFIED_PENDING_STORAGE_DECISION (requires PostgreSQL/outbox archival policy under OD-IR-01..06)."
+  },
+  "patternsAndRuntimeStatus": {
+    "inMemoryEventBus": {
+      "implementationStatus": "IMPLEMENTED_IN_MEMORY",
+      "evidenceFile": "server/events/eventBus.ts",
+      "evidenceToken": "DomainEventBus",
+      "note": "In-process sequential dispatch with MAX_SEEN_KEYS=5000 in-memory dedupe; 0 wired subscribers."
+    },
+    "transactionalOutbox": {
+      "implementationStatus": "NOT_IMPLEMENTED",
+      "note": "Pure state-machine helper concepts exist in server/warehouse/reliabilityFoundation.ts, but zero live PostgreSQL outbox table or relay worker exists (OD-IR-03, OD-IR-T0)."
+    },
+    "consumerInboxDedupe": {
+      "implementationStatus": "NOT_IMPLEMENTED",
+      "note": "Only producer-side in-memory seenIdempotencyKeys exists in DomainEventBus; zero durable consumer inbox tables exist."
+    },
+    "deadLetterAndPoisonMessageIsolation": {
+      "implementationStatus": "NOT_IMPLEMENTED",
+      "note": "dead_letter state literal appears only in pure helper server/warehouse/reliabilityFoundation.ts; zero live DLQ queue, isolation store, or operator alerting exists."
+    },
+    "replayAndRecoveryPipeline": {
+      "implementationStatus": "NOT_IMPLEMENTED",
+      "note": "No durable event store, replay CLI, or automated poison-message reprocessing pipeline exists."
+    }
+  },
+  "retryAndRecoveryPolicy": {
+    "implementationStatus": "POLICY_ONLY_NOT_IMPLEMENTED",
+    "retryAndBackoff": "Target policy for future durable consumers: bounded retries with exponential backoff and jitter; deterministic schema/tenant errors go straight to poison-message quarantine.",
+    "deadLetterHandling": "Capture original envelope, failure reason, attempt count, and tenantId without mutating payload or leaking secrets.",
+    "recoveryProcedure": "Fix root cause, verify consumer idempotency, replay quarantined messages selectively under audit logging with human approval."
+  },
+  "compatibilityAndEvolution": {
+    "alignedWith": ["F1.08 (CG-10)", "F1.09 (INTEGER_SCHEMA_VERSION_ENVELOPE)"],
+    "rules": [
+      "Additive optional payload fields remain within the same integer schemaVersion (FORWARD_COMPATIBLE).",
+      "Enum expansion is CONDITIONALLY_COMPATIBLE; consumers must handle unknown enum values safely.",
+      "Removing/renaming fields, changing types/units, or downgrading schemaVersion is BREAKING_CHANGE and requires incrementing schemaVersion."
+    ]
+  },
+  "securityAndTenantIsolation": {
+    "mandatoryContextFields": ["tenantId", "actorId", "correlationId"],
+    "rules": [
+      "Every event envelope must carry non-empty tenantId and actorId; cross-tenant dispatch without explicit authorization is prohibited.",
+      "Never include passwords, API keys, bearer tokens, raw secrets, or unapproved PII in event payloads.",
+      "AI/intelligence events remain strictly advisory (AI_AUTHORITY_MODE=advisory_only)."
+    ]
+  },
+  "verifiedEvents": [
+    {
+      "id": "EV-01",
+      "classification": "DOMAIN_EVENT",
+      "emitterName": "ProductCatalogueService",
+      "ownerModuleId": "mod.core-distribution.catalogue",
+      "interactionIds": ["IX-26"],
+      "schemaId": "SC-19",
+      "eventConstantsSymbol": "CATALOGUE_EVENT_TYPES",
+      "publishStatus": "IMPLEMENTED_IN_MEMORY",
+      "subscriberCount": 0,
+      "consumerModuleIds": [],
+      "evidenceFile": "server/modules/core-distribution/catalogue/service.ts",
+      "evidenceToken": "eventBus.publish",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "EV-02",
+      "classification": "DOMAIN_EVENT",
+      "emitterName": "CategoryService",
+      "ownerModuleId": "mod.core-distribution.catalogue",
+      "interactionIds": ["IX-26"],
+      "schemaId": "SC-09",
+      "eventConstantsSymbol": "TAXONOMY_EVENT_TYPES",
+      "publishStatus": "IMPLEMENTED_IN_MEMORY",
+      "subscriberCount": 0,
+      "consumerModuleIds": [],
+      "evidenceFile": "server/modules/core-distribution/catalogue/categories/service.ts",
+      "evidenceToken": "eventBus.publish",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "EV-03",
+      "classification": "DOMAIN_EVENT",
+      "emitterName": "UnitService",
+      "ownerModuleId": "mod.core-distribution.catalogue",
+      "interactionIds": ["IX-26"],
+      "schemaId": "SC-09",
+      "eventConstantsSymbol": "TAXONOMY_EVENT_TYPES",
+      "publishStatus": "IMPLEMENTED_IN_MEMORY",
+      "subscriberCount": 0,
+      "consumerModuleIds": [],
+      "evidenceFile": "server/modules/core-distribution/catalogue/units/service.ts",
+      "evidenceToken": "eventBus.publish",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "EV-04",
+      "classification": "DOMAIN_EVENT",
+      "emitterName": "PackagingService",
+      "ownerModuleId": "mod.core-distribution.catalogue",
+      "interactionIds": ["IX-26"],
+      "schemaId": "SC-09",
+      "eventConstantsSymbol": "TAXONOMY_EVENT_TYPES",
+      "publishStatus": "IMPLEMENTED_IN_MEMORY",
+      "subscriberCount": 0,
+      "consumerModuleIds": [],
+      "evidenceFile": "server/modules/core-distribution/catalogue/packaging/service.ts",
+      "evidenceToken": "eventBus.publish",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "EV-05",
+      "classification": "DOMAIN_EVENT",
+      "emitterName": "BarcodeService",
+      "ownerModuleId": "mod.core-distribution.catalogue",
+      "interactionIds": ["IX-26"],
+      "schemaId": "SC-09",
+      "eventConstantsSymbol": "TAXONOMY_EVENT_TYPES",
+      "publishStatus": "IMPLEMENTED_IN_MEMORY",
+      "subscriberCount": 0,
+      "consumerModuleIds": [],
+      "evidenceFile": "server/modules/core-distribution/catalogue/barcodes/service.ts",
+      "evidenceToken": "eventBus.publish",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    },
+    {
+      "id": "EV-06",
+      "classification": "DOMAIN_EVENT",
+      "emitterName": "StockLedgerService",
+      "ownerModuleId": "mod.core-distribution.inventory",
+      "interactionIds": ["IX-27"],
+      "schemaId": "SC-20",
+      "eventConstantsSymbol": "INVENTORY_EVENT_TYPES",
+      "publishStatus": "IMPLEMENTED_IN_MEMORY",
+      "subscriberCount": 0,
+      "consumerModuleIds": [],
+      "evidenceFile": "server/modules/core-distribution/inventory/service.ts",
+      "evidenceToken": "eventBus.publish",
+      "ownerHandle": "PENDING_OWNER_ASSIGNMENT"
+    }
+  ],
+  "proposedEvents": [],
+  "proposedEventsNote": "Zero unverified proposed events are fabricated in F1.11. Future integration events, async commands, and notifications must be added explicitly via PR/governance review with owning F1.04 modules and F1.08 schemas.",
+  "unresolvedGaps": [
+    {
+      "id": "EV-GAP-01",
+      "status": "OPEN",
+      "title": "No transactional outbox table or relay worker implemented",
+      "evidence": "All 6 publishers call in-memory eventBus.publish() directly; failures after repo writes are not rolled back atomically (OD-IR-03, OD-IR-T0)."
+    },
+    {
+      "id": "EV-GAP-02",
+      "status": "OPEN",
+      "title": "No durable consumer inbox or persistent deduplication store",
+      "evidence": "seenIdempotencyKeys in server/events/eventBus.ts is single-process in-memory and evicted past MAX_SEEN_KEYS=5000."
+    },
+    {
+      "id": "EV-GAP-03",
+      "status": "OPEN",
+      "title": "No dead-letter queue, poison-message isolation, or retry/backoff worker",
+      "evidence": "dead_letter appears only in pure helper server/warehouse/reliabilityFoundation.ts; zero live DLQ or async retry runtime exists."
+    },
+    {
+      "id": "EV-GAP-04",
+      "status": "OPEN",
+      "title": "Zero event subscribers wired in server/",
+      "evidence": "0 domainEventBus.register() calls exist across server/; all 6 verified emitters currently dispatch to 0 handlers."
+    },
+    {
+      "id": "EV-GAP-05",
+      "status": "OPEN",
+      "title": "No event retention policy, replay pipeline, or schema upcasters",
+      "evidence": "Pending authoritative PostgreSQL persistence and broker/storage decision (OD-IR-01..06)."
+    },
+    {
+      "id": "EV-GAP-06",
+      "status": "OPEN",
+      "title": "Human owner handles pending and no remote Git hosting repository",
+      "evidence": "All 6 verified event entries carry PENDING_OWNER_ASSIGNMENT under NO_GIT_REPO (OD-IR-10)."
+    }
+  ]
+}

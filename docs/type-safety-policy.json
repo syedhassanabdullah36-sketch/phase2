@@ -1,0 +1,196 @@
+{
+  "policyVersion": "f1.14.v1",
+  "description": "Enforceable TypeScript and type-safety standards for DISTROVA anchored to tsconfig.json, F1.05 engineering standards, and F1.03-F1.13 registries. Zero mass conversion of existing application code; zero fabricated exceptions or owner handles.",
+  "compilerPolicy": {
+    "configFile": "tsconfig.json",
+    "requiredStrictOptions": {
+      "strict": true,
+      "noUnusedLocals": true,
+      "noUnusedParameters": true,
+      "noFallthroughCasesInSwitch": true,
+      "isolatedModules": true,
+      "moduleDetection": "force",
+      "noEmit": true
+    },
+    "recommendedHardeningNotYetEnabled": [
+      {
+        "option": "noUncheckedIndexedAccess",
+        "currentValue": null,
+        "risk": "Array and object-map index reads omit '| undefined', risking uncaught undefined dereferences at runtime."
+      },
+      {
+        "option": "exactOptionalPropertyTypes",
+        "currentValue": null,
+        "risk": "Optional properties permit explicit undefined assignment, blurring absent vs. explicitly-undefined fields."
+      },
+      {
+        "option": "noImplicitOverride",
+        "currentValue": null,
+        "risk": "Subclass method overrides lack compile-time verification when base signatures change."
+      },
+      {
+        "option": "noPropertyAccessFromIndexSignature",
+        "currentValue": null,
+        "risk": "Dynamic index-signature access is not syntactically distinguished from statically known properties."
+      }
+    ],
+    "relaxedOptionsTracked": [
+      {
+        "option": "allowJs",
+        "currentValue": true,
+        "note": "Permits untyped .js files inside tsconfig include roots; review before adding new server/src JS files."
+      },
+      {
+        "option": "skipLibCheck",
+        "currentValue": true,
+        "note": "Skips type-checking third-party .d.ts files (common pragmatic setting; document risk)."
+      }
+    ]
+  },
+  "typeSafetyRules": [
+    {
+      "id": "TS-01",
+      "name": "Strict Compiler Baseline",
+      "enforcement": "AUTOMATED_STATIC",
+      "requirement": "tsconfig.json must retain strict, noUnusedLocals, noUnusedParameters, noFallthroughCasesInSwitch, isolatedModules, moduleDetection='force', and noEmit."
+    },
+    {
+      "id": "TS-02",
+      "name": "No Explicit any or Unsafe Directives in Production Code",
+      "enforcement": "AUTOMATED_STATIC",
+      "requirement": "Production TypeScript (src/, server/, server.ts) must have 0 explicit any annotations, 0 'as any', 0 Function types, and 0 @ts-ignore / @ts-expect-error / @ts-nocheck directives unless governed by an approved exception."
+    },
+    {
+      "id": "TS-03",
+      "name": "Controlled Double Type Assertions (as unknown as)",
+      "enforcement": "AUTOMATED_RATCHET",
+      "requirement": "Pre-existing baseline debt of 667 'as unknown as' lines in src/, server/, and server.ts is capped; net-new double assertions require refactoring to typed narrowing or a formal controlled exception."
+    },
+    {
+      "id": "TS-04",
+      "name": "Unknown Data & Runtime Boundary Validation",
+      "enforcement": "POLICY_AND_REVIEW",
+      "requirement": "External inputs (HTTP body/query/params, JSON.parse, env vars, DB rows, event payloads) must be typed as unknown at entry and validated at runtime before narrowing. TypeScript types are erased at runtime and MUST NOT be treated as security controls."
+    },
+    {
+      "id": "TS-05",
+      "name": "Null and Undefined Handling",
+      "enforcement": "AUTOMATED_COMPILER_STRICT_NULL_CHECKS",
+      "requirement": "strictNullChecks (via strict: true) is required; avoid silent coercion of null/undefined to 0 or empty strings, especially for monetary (BigInt paisa) and quantity (QUANTITY_SCALE=1000) values."
+    },
+    {
+      "id": "TS-06",
+      "name": "Explicit Function Inputs and Return Types",
+      "enforcement": "POLICY_AND_REVIEW",
+      "requirement": "Public module interfaces, exported service methods, and API boundary functions must declare explicit input and return types (aligned with F1.07 IAS standards)."
+    },
+    {
+      "id": "TS-07",
+      "name": "Exhaustive Union and Enum Handling",
+      "enforcement": "AUTOMATED_COMPILER_NO_FALLTHROUGH",
+      "requirement": "Switch statements over discriminated unions or enums must avoid fallthrough and handle all variants explicitly (prefer never-exhaustive default branches)."
+    },
+    {
+      "id": "TS-08",
+      "name": "Generic and Reusable Type Contracts",
+      "enforcement": "POLICY_AND_REVIEW",
+      "requirement": "Shared envelopes, branded IDs, and repository ports must use constrained generics and readonly properties rather than untyped records or any."
+    },
+    {
+      "id": "TS-09",
+      "name": "External Data & API Boundary Typing",
+      "enforcement": "POLICY_AND_REVIEW",
+      "requirement": "HTTP clients, Express routers, and async event handlers must use F1.08 contract envelopes and validate untrusted payloads at runtime before casting."
+    }
+  ],
+  "staticVsRuntimeBoundary": {
+    "staticEnforcementClaimed": [
+      "tsconfig.json strict compiler options verified via tsc --noEmit",
+      "Zero explicit any, as any, Function type, @ts-ignore, @ts-expect-error, and @ts-nocheck in src/, server/, and server.ts",
+      "Ratchet ceiling on 'as unknown as' double assertions in production code"
+    ],
+    "typeScriptIsNotRuntimeSecurity": true,
+    "runtimeValidationLimitation": "All TypeScript interfaces, branded types, and assertions are completely erased at runtime. Auth/tenant isolation, RBAC, numeric precision, and request payload integrity rely strictly on runtime validators, fail-closed middleware, and future database constraints (F1.08 CG-GAP-01)."
+  },
+  "baselinePatternCeilings": {
+    "scope": ["src", "server", "server.ts"],
+    "scannedProdFileCount": 396,
+    "maxExplicitAny": 0,
+    "maxAsAny": 0,
+    "maxDoubleAssertions": 667,
+    "maxTsIgnore": 0,
+    "maxTsExpectError": 0,
+    "maxTsNoCheck": 0,
+    "maxFunctionType": 0,
+    "breakdownDoubleAssertions": {
+      "src/shared": 619,
+      "server/modules": 35,
+      "server/sales": 7,
+      "server/warehouse": 6
+    }
+  },
+  "testSuiteDebtObservation": {
+    "scope": ["tests"],
+    "scannedTestFileCount": 230,
+    "explicitAny": 12,
+    "asAny": 0,
+    "doubleAssertions": 384,
+    "tsIgnore": 1,
+    "tsExpectError": 0,
+    "tsNoCheck": 0,
+    "functionType": 0,
+    "note": "Test files intentionally exercise malformed/adversarial inputs using assertions; tracked separately as non-blocking debt."
+  },
+  "exceptionGovernance": {
+    "requiredFields": [
+      "id",
+      "ruleId",
+      "filePath",
+      "justification",
+      "scope",
+      "reviewStatus",
+      "expiryOrReviewDate",
+      "ownerHandle"
+    ],
+    "allowedReviewStatuses": ["APPROVED", "PENDING_OWNER_REVIEW"],
+    "exceptions": []
+  },
+  "unresolvedGaps": [
+    {
+      "id": "TS-GAP-01",
+      "status": "OPEN",
+      "title": "Four compiler hardening options not yet enabled",
+      "evidence": "noUncheckedIndexedAccess, exactOptionalPropertyTypes, noImplicitOverride, and noPropertyAccessFromIndexSignature are omitted from tsconfig.json; enabling them requires phased remediation rather than mass conversion."
+    },
+    {
+      "id": "TS-GAP-02",
+      "status": "OPEN",
+      "title": "667 pre-existing 'as unknown as' double assertions in production code",
+      "evidence": "619 in src/shared, 35 in server/modules, 7 in server/sales, and 6 in server/warehouse. Capped by baseline ratchet; not mass-converted."
+    },
+    {
+      "id": "TS-GAP-03",
+      "status": "OPEN",
+      "title": "allowJs and skipLibCheck remain enabled in tsconfig.json",
+      "evidence": "Permits untyped JS inside include roots and skips third-party .d.ts checks."
+    },
+    {
+      "id": "TS-GAP-04",
+      "status": "OPEN",
+      "title": "Runtime schema validation gap at external boundaries",
+      "evidence": "TypeScript types are erased at runtime; automated schema validation library (e.g., Zod/Valibot) is absent (aligned with F1.08 CG-GAP-01)."
+    },
+    {
+      "id": "TS-GAP-05",
+      "status": "OPEN",
+      "title": "Test-suite unsafe type debt (informational)",
+      "evidence": "tests/ (230 files) contains 12 explicit any, 1 @ts-ignore, and 384 'as unknown as' lines used largely for negative/adversarial contract tests."
+    },
+    {
+      "id": "TS-GAP-06",
+      "status": "OPEN",
+      "title": "Human owner handles pending for exception governance",
+      "evidence": "No fabricated exceptions or AI owners exist; future exceptions require verified human approval under NO_GIT_REPO (OD-IR-10)."
+    }
+  ]
+}

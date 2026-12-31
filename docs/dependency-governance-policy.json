@@ -1,0 +1,219 @@
+{
+  "policyVersion": "f1.13.v1",
+  "description": "Enforceable package and dependency governance policy for DISTROVA preserving package.json, bun.lock (OD-IR-08), NO_GIT_REPO (OD-IR-10), and all F1.01-F1.12 contracts. Zero new packages installed or removed.",
+  "dependencyClassifications": [
+    {
+      "id": "PRODUCTION",
+      "manifestSection": "dependencies",
+      "description": "Runtime packages required in production serving or browser bundle output. Every addition requires human owner approval and explicit justification.",
+      "currentCount": 9
+    },
+    {
+      "id": "DEVELOPMENT",
+      "manifestSection": "devDependencies",
+      "description": "Build, type-checking, test, and local development tooling excluded from runtime application logic.",
+      "currentCount": 9
+    },
+    {
+      "id": "OPTIONAL",
+      "manifestSection": "optionalDependencies",
+      "description": "Platform-specific or gracefully degradable packages whose absence must not break core startup or builds.",
+      "currentCount": 0
+    },
+    {
+      "id": "PROHIBITED",
+      "manifestSection": null,
+      "description": "Packages disallowed without explicit security/architecture exception (e.g., wildcard/unpinned specs, known-abandoned shims, unapproved duplicate HTTP/state libraries, or remote git/file/tarball URLs)."
+    }
+  ],
+  "approvedDirectManifest": {
+    "dependencies": {
+      "@google/genai": "^2.4.0",
+      "@tailwindcss/vite": "^4.3.3",
+      "@vitejs/plugin-react": "^6.1.1",
+      "lucide-react": "^0.546.0",
+      "react": "^19.0.1",
+      "react-dom": "^19.0.1",
+      "vite": "^8.3.0",
+      "express": "^4.21.2",
+      "dotenv": "^17.2.3"
+    },
+    "devDependencies": {
+      "@types/node": "^22.14.0",
+      "@types/react": "^19.3.0",
+      "@types/react-dom": "^19.3.0",
+      "autoprefixer": "^10.4.21",
+      "esbuild": "^0.25.0",
+      "tailwindcss": "^4.3.3",
+      "tsx": "^4.21.0",
+      "typescript": "^7.0.2",
+      "@types/express": "^4.17.21"
+    },
+    "optionalDependencies": {}
+  },
+  "prohibitedPolicy": {
+    "disallowedPackages": [
+      "request",
+      "node-uuid",
+      "colors",
+      "faker",
+      "event-stream",
+      "left-pad",
+      "lodash.template",
+      "eval",
+      "vm2"
+    ],
+    "disallowedSpecPatterns": [
+      "^\\*$",
+      "^latest$",
+      "^next$",
+      "^canary$",
+      "^>=?\\s*0\\.0\\.0",
+      "^https?://",
+      "^git\\+",
+      "^github:",
+      "^file:",
+      "^link:"
+    ],
+    "forbidDuplicateDirectDependencies": true,
+    "forbidUnlistedDirectDependencies": true
+  },
+  "changeControlAndApprovals": {
+    "add": {
+      "changeClass": "SECURITY_SENSITIVE_OR_ARCHITECTURAL",
+      "ownerApproval": "PENDING_OWNER_ASSIGNMENT",
+      "requiredEvidence": [
+        "Written functional necessity confirming stdlib or existing dependency cannot satisfy the need",
+        "License compatibility verification against allowedLicenses",
+        "Maintenance health, release cadence, and CVE/advisory screening",
+        "Bundle/runtime footprint note and lockfile regeneration plan (respecting OD-IR-08)",
+        "Update approvedDirectManifest in docs/dependency-governance-policy.json"
+      ]
+    },
+    "upgrade": {
+      "changeClass": "ROUTINE_FOR_PATCH_SECURITY_FOR_MAJOR",
+      "ownerApproval": "PENDING_OWNER_ASSIGNMENT",
+      "requiredEvidence": [
+        "Changelog review for breaking changes (especially major bumps)",
+        "Lockfile diff matching approved package manager decision (OD-IR-08)",
+        "Full passing build, lint, tests, and all verify:* checks"
+      ]
+    },
+    "remove": {
+      "changeClass": "ROUTINE_WITH_USAGE_PROOF",
+      "ownerApproval": "PENDING_OWNER_ASSIGNMENT",
+      "requiredEvidence": [
+        "Repository-wide search proving zero runtime, build, test, or script references",
+        "Passing build, lint, tests, and all verify:* checks",
+        "Explicit approval (no silent removal of template or unused packages)"
+      ]
+    },
+    "replace": {
+      "changeClass": "ARCHITECTURAL",
+      "ownerApproval": "PENDING_OWNER_ASSIGNMENT",
+      "requiredEvidence": [
+        "Side-by-side security, license, API-compatibility, and maintenance comparison",
+        "Migration & rollback plan",
+        "Update approvedDirectManifest and lockfile"
+      ]
+    }
+  },
+  "governancePolicies": {
+    "versionPinningAndSemver": {
+      "policy": "New packages must use explicit semver specs (no *, latest, URL, git+, file:, or link: specs). Exact version pinning is recommended for future security-critical additions; all 18 current direct packages retain existing ^ caret specs to avoid silent manifest churn.",
+      "allowWildcardOrTagSpecs": false,
+      "currentSpecStyle": "ALL_18_CARET_RANGED_BASELINE"
+    },
+    "lockfileAndReproducibility": {
+      "canonicalDecisionStatus": "OPEN_UNDECIDED_OD_IR_08",
+      "presentLockfiles": ["bun.lock"],
+      "forbiddenUnsanctionedLockfiles": ["package-lock.json", "yarn.lock", "pnpm-lock.yaml"],
+      "bunLockFormat": "lockfileVersion 2 / configVersion 1 (JSONC with trailing commas)",
+      "bunLockPackageEntryCount": 292,
+      "manifestSpecSyncRequirement": "Every direct dependency in package.json must match workspaces[''] in bun.lock until OD-IR-08 is formally resolved.",
+      "doNotGeneratePackageLockWithoutDecision": true
+    },
+    "directVsTransitive": {
+      "policy": "Application code may only import direct dependencies declared in package.json; phantom imports of transitive-only packages are prohibited. Zero overrides/resolutions currently exist."
+    },
+    "duplicateAndUnusedPackages": {
+      "duplicateDirectPackagesAllowed": false,
+      "currentDuplicateDirectPackages": [],
+      "observedUnreferencedPackages": [
+        {
+          "name": "@google/genai",
+          "section": "dependencies",
+          "declared": "^2.4.0",
+          "status": "RETAINED_PENDING_OWNER_DECISION",
+          "note": "0 references found across src/, server/, tests/, scripts/, server.ts, and vite.config.ts; not silently removed."
+        },
+        {
+          "name": "autoprefixer",
+          "section": "devDependencies",
+          "declared": "^10.4.21",
+          "status": "RETAINED_PENDING_OWNER_DECISION",
+          "note": "0 direct config/script references (Tailwind v4 uses @tailwindcss/vite); not silently removed."
+        }
+      ],
+      "observedMisplacedBuildDeps": [
+        "@tailwindcss/vite",
+        "@vitejs/plugin-react",
+        "vite"
+      ]
+    },
+    "abandonedOrUnsupportedPackages": {
+      "policy": "Reject packages that are officially deprecated, archived, unmaintained, or targeting EOL runtimes when adding or replacing dependencies. Track unsupported versions via periodic manual/CI advisory review once Git hosting and package manager are chosen (OD-IR-08, OD-IR-10)."
+    },
+    "licenseRestrictions": {
+      "allowedLicenses": ["MIT", "Apache-2.0", "ISC", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "Unlicense"],
+      "restrictedCopyleftLicenses": ["GPL-2.0", "GPL-3.0", "AGPL-3.0", "LGPL-2.1", "LGPL-3.0", "MPL-2.0"],
+      "policy": "Production and dev dependencies must use permissive OSI licenses in allowedLicenses. Strong copyleft licenses require explicit legal/owner sign-off. All 18 current direct packages satisfy allowedLicenses (MIT, Apache-2.0, ISC, BSD-2-Clause)."
+    },
+    "supplyChainAndProvenance": {
+      "policy": "Verify registry integrity hashes inside the lockfile, restrict install sources to the official npm registry (no git/http/file/link specs), require zero unapproved install scripts for new packages, and maintain SBOM/provenance scanning once CI hosting is established (NO_GIT_REPO, OD-IR-10).",
+      "integrityHashVerificationRequired": true,
+      "remoteRegistryAuditingStatus": "NOT_AUTOMATED_NO_CI_HOSTING"
+    },
+    "unauthorizedInstallPrevention": {
+      "policy": "Any change to package.json dependencies, devDependencies, optionalDependencies, or lockfiles fails verify:dependencies unless approvedDirectManifest and lockfile alignment remain valid and human approval is documented under F1.05 change governance."
+    }
+  },
+  "unresolvedGaps": [
+    {
+      "id": "DEP-GAP-01",
+      "status": "OPEN",
+      "title": "Package manager & lockfile alignment undecided (OD-IR-08)",
+      "evidence": "bun.lock is the sole lockfile on disk (292 entries, matching 18/18 package.json specs) while repo scripts run npm/node/tsx; package-lock.json must not be generated without an evidence-based owner decision."
+    },
+    {
+      "id": "DEP-GAP-02",
+      "status": "OPEN",
+      "title": "No engines or packageManager field pinned in package.json",
+      "evidence": "package.json omits engines and packageManager, leaving Node/package-manager versions unenforced across environments."
+    },
+    {
+      "id": "DEP-GAP-03",
+      "status": "OPEN",
+      "title": "All 18 direct dependencies use caret (^) ranges rather than exact pins",
+      "evidence": "Preserved as-is to avoid silent manifest churn; future security-critical additions should evaluate exact pinning."
+    },
+    {
+      "id": "DEP-GAP-04",
+      "status": "OPEN",
+      "title": "Unreferenced direct packages retained pending owner approval",
+      "evidence": "@google/genai (dependencies) and autoprefixer (devDependencies) have 0 direct source/config/script references and were not silently removed."
+    },
+    {
+      "id": "DEP-GAP-05",
+      "status": "OPEN",
+      "title": "Build-time Vite/Tailwind plugins reside in dependencies rather than devDependencies",
+      "evidence": "@tailwindcss/vite, @vitejs/plugin-react, and vite are listed under dependencies; preserved unchanged per F1.13 non-modification constraint."
+    },
+    {
+      "id": "DEP-GAP-06",
+      "status": "OPEN",
+      "title": "No automated CVE/provenance CI scanning, remote Git hosting, or named owner handles",
+      "evidence": "NO_GIT_REPO and PENDING_OWNER_ASSIGNMENT remain active (OD-IR-10); npm/bun audit is not enforced in hosted CI."
+    }
+  ]
+}

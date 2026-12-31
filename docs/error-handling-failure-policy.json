@@ -1,0 +1,303 @@
+{
+  "policyVersion": "f1.27.v1",
+  "task": "F1.27 — Error Handling & Failure Classification",
+  "authoritativeReferences": [
+    "src/shared/api.ts",
+    "server/middleware/errorHandler.ts",
+    "server/middleware/requestContext.ts",
+    "docs/architecture-boundary-policy.json",
+    "docs/engineering-standards-policy.json",
+    "docs/sync-communication-standards.json",
+    "docs/async-events-standards.json",
+    "docs/transaction-consistency-standards.json",
+    "docs/code-standards-static-analysis-policy.json"
+  ],
+  "frozenApiErrorCodes": [
+    "BAD_REQUEST",
+    "UNAUTHORIZED",
+    "FORBIDDEN",
+    "NOT_FOUND",
+    "CONFLICT",
+    "IDEMPOTENCY_REQUIRED",
+    "TENANT_REQUIRED",
+    "NOT_IMPLEMENTED",
+    "INTERNAL_ERROR"
+  ],
+  "failureClassifications": [
+    {
+      "id": "VALIDATION",
+      "stableCodePrefix": "ERR_VALIDATION",
+      "httpStatus": 400,
+      "existingApiErrorCode": "BAD_REQUEST",
+      "severity": "LOW",
+      "retryable": "false",
+      "recoveryClass": "CLIENT_FIX",
+      "exposeDetailToClient": true,
+      "description": "Malformed input, schema/type violation, payload too large (413), missing tenant header (TENANT_REQUIRED), or missing idempotency key (IDEMPOTENCY_REQUIRED)."
+    },
+    {
+      "id": "AUTHENTICATION",
+      "stableCodePrefix": "ERR_AUTHN",
+      "httpStatus": 401,
+      "existingApiErrorCode": "UNAUTHORIZED",
+      "severity": "MEDIUM",
+      "retryable": "false",
+      "recoveryClass": "REAUTHENTICATE",
+      "exposeDetailToClient": false,
+      "description": "Missing, malformed, expired, or unverified authentication credentials. Never reveal token validation internals."
+    },
+    {
+      "id": "AUTHORIZATION",
+      "stableCodePrefix": "ERR_AUTHZ",
+      "httpStatus": 403,
+      "existingApiErrorCode": "FORBIDDEN",
+      "severity": "MEDIUM",
+      "retryable": "false",
+      "recoveryClass": "PERMISSION_ESCALATION",
+      "exposeDetailToClient": false,
+      "description": "Authenticated principal lacks required role, scope, or tenant access permission."
+    },
+    {
+      "id": "NOT_FOUND",
+      "stableCodePrefix": "ERR_NOT_FOUND",
+      "httpStatus": 404,
+      "existingApiErrorCode": "NOT_FOUND",
+      "severity": "LOW",
+      "retryable": "false",
+      "recoveryClass": "TERMINAL_NOT_FOUND",
+      "exposeDetailToClient": true,
+      "description": "Requested resource or API route does not exist within the caller's authorized scope."
+    },
+    {
+      "id": "CONFLICT",
+      "stableCodePrefix": "ERR_CONFLICT",
+      "httpStatus": 409,
+      "existingApiErrorCode": "CONFLICT",
+      "severity": "MEDIUM",
+      "retryable": "conditional_idempotent_only",
+      "recoveryClass": "CONFLICT_RECONCILE",
+      "exposeDetailToClient": true,
+      "description": "Optimistic concurrency mismatch, duplicate identity/key, idempotency replay mismatch, or invalid concurrent state transition."
+    },
+    {
+      "id": "BUSINESS_RULE",
+      "stableCodePrefix": "ERR_BUSINESS_RULE",
+      "httpStatus": 409,
+      "existingApiErrorCode": "CONFLICT",
+      "severity": "LOW",
+      "retryable": "false",
+      "recoveryClass": "RULE_SATISFACTION",
+      "exposeDetailToClient": true,
+      "description": "Domain invariant rejection (e.g., insufficient stock, invalid lifecycle transition, closed accounting period). Uses BAD_REQUEST/CONFLICT on wire pending dedicated code review (EH-GAP-06)."
+    },
+    {
+      "id": "DEPENDENCY",
+      "stableCodePrefix": "ERR_DEPENDENCY",
+      "httpStatus": 502,
+      "existingApiErrorCode": "INTERNAL_ERROR",
+      "severity": "HIGH",
+      "retryable": "conditional_idempotent_only",
+      "recoveryClass": "DEPENDENCY_RECOVERY",
+      "exposeDetailToClient": false,
+      "description": "External service, database, or upstream boundary failure. Wire contract currently maps to INTERNAL_ERROR (EH-GAP-06); never leak connection strings or hostnames."
+    },
+    {
+      "id": "TIMEOUT",
+      "stableCodePrefix": "ERR_TIMEOUT",
+      "httpStatus": 504,
+      "existingApiErrorCode": "INTERNAL_ERROR",
+      "severity": "HIGH",
+      "retryable": "conditional_idempotent_only",
+      "recoveryClass": "TIMEOUT_RETRY_IF_IDEMPOTENT",
+      "exposeDetailToClient": false,
+      "description": "Operation exceeded configured execution deadline. Safe to retry only when operation carries idempotency protection and callers confirm semantics."
+    },
+    {
+      "id": "RESOURCE_EXHAUSTION",
+      "stableCodePrefix": "ERR_RESOURCE_EXHAUSTION",
+      "httpStatus": 413,
+      "existingApiErrorCode": "BAD_REQUEST",
+      "severity": "HIGH",
+      "retryable": "conditional_idempotent_only",
+      "recoveryClass": "BACKPRESSURE_RETRY",
+      "exposeDetailToClient": false,
+      "description": "Payload size limit exceeded (413 in errorHandler.ts), memory/queue saturation, or future rate limiting (429 not yet implemented)."
+    },
+    {
+      "id": "INTERNAL",
+      "stableCodePrefix": "ERR_INTERNAL",
+      "httpStatus": 500,
+      "existingApiErrorCode": "INTERNAL_ERROR",
+      "severity": "CRITICAL",
+      "retryable": "false",
+      "recoveryClass": "OPERATOR_INVESTIGATION",
+      "exposeDetailToClient": false,
+      "description": "Unhandled exception, violated invariant, or uncategorized server fault. Always emit generic client message with requestId correlation."
+    }
+  ],
+  "existingErrorInventory": {
+    "scannedFiles": 396,
+    "throwStatementCount": 952,
+    "catchBlockCount": 222,
+    "strictEmptyCatchCount": 4,
+    "verifyQualityCommentCatchBaselineRef": 4,
+    "baselineEmptyCatchAllowlist": [
+      { "file": "server/db/unitOfWork.ts", "maxCount": 1, "line": 734, "reason": "Connection release cleanup must never mask original commit/rollback outcome (F1.15 baseline)." },
+      { "file": "server/modules/core-distribution/inventory/distributionSecurityRouter.ts", "maxCount": 1, "line": 526, "reason": "Audit sink failure guard must never leak internals or turn denials into 200 OK (F1.15 baseline)." },
+      { "file": "server/modules/operational-intelligence/costIntelligenceSecurityRouter.ts", "maxCount": 1, "line": 752, "reason": "Audit sink failure guard must never leak internals or turn denials into 200 OK (F1.15 baseline)." },
+      { "file": "server/modules/operational-intelligence/intelligenceSecurityRouter.ts", "maxCount": 1, "line": 779, "reason": "Audit sink failure guard must never leak internals or turn denials into 200 OK (F1.15 baseline)." }
+    ],
+    "stackLeakInJsonResponseCount": 0,
+    "silentReturnTrueInCatchCount": 0,
+    "serverConsoleErrorCallCount": 2,
+    "sendErrorCallCount": 90,
+    "sendErrorFileCount": 11,
+    "correlationAwareServerFileCount": 26,
+    "errorClassCount": 23,
+    "errorClasses": [
+      { "file": "server/db/unitOfWork.ts", "name": "UnitOfWorkError" },
+      { "file": "server/modules/core-distribution/inventory/distributionSecurityRouter.ts", "name": "DistributionApiError" },
+      { "file": "server/modules/operational-intelligence/costIntelligenceSecurityRouter.ts", "name": "CostIntelligenceApiError" },
+      { "file": "server/modules/operational-intelligence/intelligenceSecurityRouter.ts", "name": "IntelligenceApiError" },
+      { "file": "server/sales/orderConfirmation.ts", "name": "ConfirmationAbortError" },
+      { "file": "server/sales/stockReservation.ts", "name": "ReservationAbortError" },
+      { "file": "src/services/catalogueClient.ts", "name": "CatalogueApiError" },
+      { "file": "src/services/costIntelligenceClient.ts", "name": "CostIntelligenceApiError" },
+      { "file": "src/services/distributionClient.ts", "name": "DistributionApiError" },
+      { "file": "src/services/intelligenceClient.ts", "name": "IntelligenceApiError" },
+      { "file": "src/services/inventoryClient.ts", "name": "InventoryApiError" },
+      { "file": "src/services/taxonomyClient.ts", "name": "TaxonomyApiError" },
+      { "file": "src/services/warehouseClient.ts", "name": "WarehouseApiError" },
+      { "file": "src/shared/batchInventory.ts", "name": "BatchError" },
+      { "file": "src/shared/catalogue.ts", "name": "CatalogueError" },
+      { "file": "src/shared/catalogueTaxonomy.ts", "name": "TaxonomyError" },
+      { "file": "src/shared/custodyContracts.ts", "name": "CustodyError" },
+      { "file": "src/shared/inventory.ts", "name": "InventoryError" },
+      { "file": "src/shared/inventoryReservation.ts", "name": "ReservationError" },
+      { "file": "src/shared/planningContracts.ts", "name": "PlanningError" },
+      { "file": "src/shared/transferContracts.ts", "name": "TransferError" },
+      { "file": "src/shared/vanLoadPlanningContracts.ts", "name": "VanLoadError" },
+      { "file": "src/shared/warehouse.ts", "name": "WarehouseError" }
+    ]
+  },
+  "contractsBySurface": {
+    "httpApi": {
+      "status": "implemented",
+      "source": "src/shared/api.ts",
+      "helper": "server/middleware/requestContext.ts#sendError",
+      "globalHandler": "server/middleware/errorHandler.ts#globalErrorHandler",
+      "requiredEnvelopeFields": ["ok", "error.code", "error.message", "meta.requestId", "meta.timestamp", "meta.apiVersion"],
+      "silentContractChangeAllowed": false
+    },
+    "internalService": {
+      "status": "convention_only_no_unified_base_class",
+      "rule": "Throw typed domain *Error instances or return explicit discriminated failure results; never convert errors into silent null/true success.",
+      "gapRef": "EH-GAP-01"
+    },
+    "asyncEvent": {
+      "status": "aligned_with_f1_11_in_process_only",
+      "rule": "Event handlers must preserve correlationId, isolate failures per handler, and never report unpersisted/failed events as acknowledged."
+    },
+    "backgroundJob": {
+      "status": "not_implemented_in_runtime",
+      "rule": "No distributed worker queue or DLQ exists yet; future jobs must record classification, attempt count, idempotency key, and terminal failure reason.",
+      "gapRef": "EH-GAP-03"
+    }
+  },
+  "httpResponseSafety": {
+    "prohibitedResponseKeys": ["stack", "stackTrace", "secret", "password", "authorization", "cookie", "connectionString", "env", "rawSql"],
+    "genericInternalMessage": "An unexpected server error occurred.",
+    "neverExposeInternalPaths": true
+  },
+  "propagationAndTranslationRules": [
+    "Translate domain-specific *Error instances to safe ApiError envelopes strictly at Express router boundaries (never leak internal class stack traces).",
+    "Preserve caller requestId and correlationId across synchronous calls, unit-of-work rollbacks, and event envelopes (coordinated with F1.28).",
+    "Never swallow exceptions with empty catch blocks or return misleading success booleans after failure.",
+    "Surface partial failures and cleanup/rollback failures explicitly rather than hiding them behind primary errors."
+  ],
+  "retryAndRecoveryReality": {
+    "circuitBreakerImplemented": false,
+    "distributedRetryImplemented": false,
+    "automatedCompensationImplemented": false,
+    "backgroundJobQueueImplemented": false,
+    "distributedTracingImplemented": false,
+    "structuredJsonLoggerImplemented": false,
+    "egrsPeqStatus": "unresolved_not_invented",
+    "retryRule": "Retries are permitted only when an operation is explicitly idempotent (e.g., carries an idempotencyKey) and error classification is conditional_idempotent_only. No fabricated retry/backoff middleware or circuit breakers exist."
+  },
+  "redactionRules": {
+    "replacementToken": "[REDACTED]",
+    "sensitiveKeys": [
+      "password",
+      "passwd",
+      "secret",
+      "token",
+      "apiKey",
+      "api_key",
+      "authorization",
+      "cookie",
+      "set-cookie",
+      "privateKey",
+      "private_key",
+      "connectionString",
+      "databaseUrl"
+    ]
+  },
+  "correlationContextPolicy": {
+    "requestIdHeader": "X-Request-Id",
+    "correlationIdHeader": "X-Correlation-Id",
+    "middlewareFile": "server/middleware/requestContext.ts",
+    "coordinatedWith": "F1.28 (not yet started)"
+  },
+  "unresolvedGaps": [
+    {
+      "id": "EH-GAP-01",
+      "severity": "medium",
+      "status": "open",
+      "title": "No unified base runtime error class across 23 existing *Error types",
+      "detail": "Existing domain/client/server *Error classes extend Error directly with module-specific shapes. Retained untouched to avoid mass rewriting."
+    },
+    {
+      "id": "EH-GAP-02",
+      "severity": "high",
+      "status": "open",
+      "title": "No shared retry/backoff or circuit-breaker middleware implemented",
+      "detail": "0 circuit-breaker implementations exist in server/src; domain reliability helpers exist selectively without centralized outbound resilience middleware."
+    },
+    {
+      "id": "EH-GAP-03",
+      "severity": "medium",
+      "status": "open",
+      "title": "No background job runner, dead-letter queue, or automated saga compensation",
+      "detail": "Partial failures and cleanup errors rely on local unit-of-work/domain handling rather than automated distributed compensation."
+    },
+    {
+      "id": "EH-GAP-04",
+      "severity": "medium",
+      "status": "open",
+      "title": "Unhandled error logging uses console.error rather than structured redacted JSON logger",
+      "detail": "server/middleware/errorHandler.ts logs { requestId, method, path, errorName } without stack trace, while structured logging/redaction middleware is deferred to F1.28."
+    },
+    {
+      "id": "EH-GAP-05",
+      "severity": "medium",
+      "status": "open",
+      "title": "No distributed tracing or OpenTelemetry span propagation",
+      "detail": "X-Request-Id and X-Correlation-Id headers are attached at the HTTP boundary (26 server files reference correlation/request IDs), without distributed trace spans (coordinated with F1.28)."
+    },
+    {
+      "id": "EH-GAP-06",
+      "severity": "low",
+      "status": "open",
+      "title": "Frozen ApiErrorCode lacks dedicated DEPENDENCY, TIMEOUT, RATE_LIMITED, and BUSINESS_RULE wire codes",
+      "detail": "src/shared/api.ts remains unchanged to preserve F1.08/F1.09/F1.20 contracts; new classifications map cleanly onto existing wire codes."
+    },
+    {
+      "id": "EH-GAP-07",
+      "severity": "low",
+      "status": "open",
+      "title": "EGRS/PEQ error-handling specifications remain unresolved",
+      "detail": "No EGRS or PEQ error rules or codes were invented; formal specifications are pending."
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "schemaVersion": "f1.26.artifact-manifest.v1",
+  "policyVersion": "f1.26.v1",
+  "algorithm": "SHA-256",
+  "buildCommand": "vite build && esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server.js",
+  "buildInputSourceTreeDigestSha256": "e75970bc5fd9c63a4bd01647e332b580457c15ae62bb96f6d14d013d91da8fb2",
+  "dependencyLockfileSha256": "4b896b17b0c937642d98da1e5b6f344ef7b7674141722ab00101cc79bfc81d36",
+  "generatedAt": "2026-12-30T15:02:13.881Z",
+  "cryptographicallySigned": false,
+  "artifactCount": 4,
+  "manifestRootSha256": "92d36b13d6154328af88b6c1ccda7adc8fa51e39bcd083ca0736d19a54ef0f75",
+  "artifacts": [
+    {
+      "path": "dist/assets/index-C6ROysQc.js",
+      "bytes": 883810,
+      "sha256": "3c4e4ce2fd18ed3e8389c737c6514dc8f77e424465d411a623f252c7b5453b36",
+      "mediaType": "application/javascript",
+      "bundleRole": "client_js_bundle"
+    },
+    {
+      "path": "dist/assets/index-CaVtAJoP.css",
+      "bytes": 36757,
+      "sha256": "51f6ed38b0d81d5af8a70500ef89101b187329640a806d4b5e731ac890e542a5",
+      "mediaType": "text/css",
+      "bundleRole": "client_css_bundle"
+    },
+    {
+      "path": "dist/index.html",
+      "bytes": 1223,
+      "sha256": "054484ca09312ea0517795da95675c431ad6c8e47b3ca1a990ff0d5a0412ee26",
+      "mediaType": "text/html",
+      "bundleRole": "client_html_entry"
+    },
+    {
+      "path": "dist/server.js",
+      "bytes": 3112275,
+      "sha256": "387d6fb1075d26f404e0e0fe3acbb03e468ba71d97676aaf47f1e9a8aeaeb4a7",
+      "mediaType": "application/javascript",
+      "bundleRole": "server_esm_bundle"
+    }
+  ]
+}

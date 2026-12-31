@@ -1,0 +1,143 @@
+{
+  "policyVersion": "f1.25.v1",
+  "task": "F1.25 — Dependency Vulnerability & License Controls",
+  "authoritativeReferences": [
+    "package.json",
+    "bun.lock",
+    "docs/dependency-governance-policy.json",
+    "docs/toolchain-command-registry.json"
+  ],
+  "vulnerabilitySeverityClassifications": [
+    { "id": "CRITICAL", "remediationPriority": "P0_IMMEDIATE", "targetWindow": "24-48 hours", "exceptionApproval": "Executive/security sign-off with expiry <= 7 days" },
+    { "id": "HIGH", "remediationPriority": "P1_URGENT", "targetWindow": "7 days", "exceptionApproval": "Module owner + security sign-off with expiry <= 30 days" },
+    { "id": "MODERATE", "remediationPriority": "P2_PLANNED", "targetWindow": "30 days", "exceptionApproval": "Module owner sign-off with expiry <= 90 days" },
+    { "id": "LOW", "remediationPriority": "P3_BACKLOG", "targetWindow": "90 days", "exceptionApproval": "Documented rationale with periodic review" },
+    { "id": "UNKNOWN", "remediationPriority": "ASSESS_FIRST", "targetWindow": "Verify via authoritative advisory feed", "exceptionApproval": "Never treated as zero vulnerabilities" }
+  ],
+  "vulnerabilityAssessmentReality": {
+    "authoritativeAdvisoryScanExecuted": false,
+    "missingDataTreatedAsZeroVulnerabilities": false,
+    "currentAdvisoryStatus": "UNKNOWN_OFFLINE_NOT_QUERIED",
+    "networkRequiredForAdvisoryCheck": true,
+    "scannersInstalled": {
+      "snyk": false,
+      "trivy": false,
+      "osvScanner": false,
+      "licenseChecker": false,
+      "syft": false,
+      "grype": false
+    },
+    "honestyNote": "No offline/local CVE database or advisory scanner is installed. Vulnerability status is UNKNOWN_OFFLINE_NOT_QUERIED; missing data is NEVER treated as zero vulnerabilities."
+  },
+  "licenseClassifications": [
+    {
+      "id": "PERMISSIVE",
+      "spdxIds": ["MIT", "MIT-0", "Apache-2.0", "ISC", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "CC0-1.0", "Unlicense", "BlueOak-1.0.0", "Python-2.0", "CC-BY-4.0"],
+      "policy": "Allowed for direct and transitive dependencies (CC-BY-4.0 requires attribution notice retention)."
+    },
+    {
+      "id": "WEAK_COPYLEFT",
+      "spdxIds": ["MPL-2.0", "LGPL-2.1", "LGPL-2.1-only", "LGPL-2.1-or-later", "LGPL-3.0", "LGPL-3.0-only", "LGPL-3.0-or-later", "EPL-2.0"],
+      "policy": "Requires documented exception entry and owner/legal review before direct or new transitive adoption."
+    },
+    {
+      "id": "STRONG_COPYLEFT",
+      "spdxIds": ["GPL-2.0", "GPL-2.0-only", "GPL-2.0-or-later", "GPL-3.0", "GPL-3.0-only", "GPL-3.0-or-later", "AGPL-3.0", "AGPL-3.0-only", "AGPL-3.0-or-later"],
+      "policy": "Prohibited without explicit legal/owner sign-off."
+    },
+    {
+      "id": "COMMERCIAL_PROPRIETARY",
+      "spdxIds": ["Commercial", "Proprietary", "BUSL-1.1", "SSPL-1.0", "SEE LICENSE IN"],
+      "policy": "Prohibited without commercial license procurement and explicit legal approval."
+    },
+    {
+      "id": "UNKNOWN_UNVERIFIED",
+      "spdxIds": [],
+      "policy": "Blocked until authoritative package.json/LICENSE evidence resolves the license expression."
+    }
+  ],
+  "approvedTransitiveExceptions": [
+    {
+      "id": "LIC-EX-01",
+      "package": "lightningcss",
+      "version": "1.33.0",
+      "license": "MPL-2.0",
+      "classification": "WEAK_COPYLEFT",
+      "scope": "transitive_build_tooling",
+      "status": "retained_pending_legal_review",
+      "rationale": "Pre-existing transitive dependency pulled by @tailwindcss/vite / tailwindcss for CSS transformation; unmodified binary/source, not redistributed as a modified library."
+    },
+    {
+      "id": "LIC-EX-02",
+      "package": "lightningcss-linux-x64-gnu",
+      "version": "1.33.0",
+      "license": "MPL-2.0",
+      "classification": "WEAK_COPYLEFT",
+      "scope": "transitive_build_tooling",
+      "status": "retained_pending_legal_review",
+      "rationale": "Pre-existing platform-specific native package pulled transitively by lightningcss during Tailwind builds."
+    },
+    {
+      "id": "LIC-EX-03",
+      "package": "caniuse-lite",
+      "version": "1.0.30001835",
+      "license": "CC-BY-4.0",
+      "classification": "PERMISSIVE",
+      "scope": "transitive_data_package",
+      "status": "approved_with_attribution",
+      "rationale": "Pre-existing transitive browser-compatibility dataset pulled by autoprefixer/browserslist; CC-BY-4.0 requires attribution retention."
+    }
+  ],
+  "provenanceAndIntegrity": {
+    "authoritativeLockfile": "bun.lock",
+    "expectedBunLockSha256": "4b896b17b0c937642d98da1e5b6f344ef7b7674141722ab00101cc79bfc81d36",
+    "expectedLockfileEntries": 292,
+    "expectedSha512IntegrityHashes": 292,
+    "requireIntegrityHashPerEntry": true,
+    "doNotModifyLockfile": true
+  },
+  "unresolvedGaps": [
+    {
+      "id": "DV-GAP-01",
+      "severity": "high",
+      "status": "open",
+      "title": "No authoritative CVE/advisory scan executed offline",
+      "detail": "Vulnerability status is UNKNOWN_OFFLINE_NOT_QUERIED because network advisory feeds (npm audit/OSV) were not queried; missing data is NOT treated as zero vulnerabilities."
+    },
+    {
+      "id": "DV-GAP-02",
+      "severity": "medium",
+      "status": "open",
+      "title": "No local vulnerability or SBOM scanners installed",
+      "detail": "snyk, trivy, osv-scanner, license-checker, syft, and grype are not installed in this environment."
+    },
+    {
+      "id": "DV-GAP-03",
+      "severity": "medium",
+      "status": "open",
+      "title": "2 transitive MPL-2.0 packages and 1 CC-BY-4.0 data package require formal review",
+      "detail": "lightningcss@1.33.0 (MPL-2.0), lightningcss-linux-x64-gnu@1.33.0 (MPL-2.0), and caniuse-lite@1.0.30001835 (CC-BY-4.0) are tracked as auditable exceptions LIC-EX-01..LIC-EX-03."
+    },
+    {
+      "id": "DV-GAP-04",
+      "severity": "medium",
+      "status": "open",
+      "title": "108 lockfile entries for optional/non-host OS targets are not installed locally",
+      "detail": "292 entries exist in bun.lock while 184 are installed in linux-x64 node_modules; uninstalled platform-specific entries cannot have local package.json licenses verified."
+    },
+    {
+      "id": "DV-GAP-05",
+      "severity": "medium",
+      "status": "open",
+      "title": "Nested duplicate esbuild versions installed (0.25.12 direct, 0.28.2 under vite)",
+      "detail": "Both versions are MIT-licensed; retained untouched to avoid destabilizing package manifests or bun.lock."
+    },
+    {
+      "id": "DV-GAP-06",
+      "severity": "low",
+      "status": "open",
+      "title": "No automated CI advisory/provenance scanning active under NO_GIT_REPO",
+      "detail": "Inherits OD-IR-10 and F1.13 DEP-GAP-06; staged .github/workflows/governance-check.yml remains inactive."
+    }
+  ]
+}

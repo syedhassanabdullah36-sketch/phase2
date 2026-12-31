@@ -1,0 +1,244 @@
+{
+  "policyVersion": "f1.09.v1",
+  "description": "Evidence-based API versioning and backward compatibility governance policy and registry for DISTROVA. Built strictly from F1.04 (23 modules), F1.06 (41 interactions), F1.07 (22 interfaces), and F1.08 (20 schemas). Zero fabricated deployed versions, consumer adoption claims, or runtime-verified compatibility claims.",
+  "versioningStrategies": [
+    {
+      "surface": "EXTERNAL_REST_API",
+      "strategy": "URL_PATH_VERSIONING_PARTIAL_WITH_ENVELOPE_API_VERSION",
+      "currentCanonicalVersion": "v1",
+      "versionSource": "src/shared/constants.ts (API_VERSION = 'v1', API_BASE_PATH = '/api/v1')",
+      "description": "Canonical foundation and domain-boundary stub mounts use /api/v1/* path prefixes. Existing feature routes (/api/health, /api/catalogue, /api/inventory, /api/warehouses, /api/distribution, /api/intelligence, /api/cost-intelligence, /api/sales-command-centre) are unversioned paths carrying meta.apiVersion='v1' inside the ApiMeta JSON envelope.",
+      "breakingChangeRule": "Introduce a new major path prefix (/api/v2/*) or new endpoint; keep existing v1 routes intact through the deprecation lifecycle."
+    },
+    {
+      "surface": "INTERNAL_APPLICATION_INTERFACE",
+      "strategy": "CO_DEPLOYED_TYPESCRIPT_CONTRACT_VERSIONING",
+      "currentCanonicalVersion": "UNVERSIONED_IN_PROCESS",
+      "versionSource": "Modular monolith single-package deployment (no independent runtime package versioning)",
+      "description": "Internal interfaces evolve with the single repository deployment. Compatibility is governed by explicit TypeScript signatures, F1.05 change classes, F1.08 schema registry entries, and static verification.",
+      "breakingChangeRule": "Update all in-repo F1.04 consumers atomically in the same change set with BREAKING_CONTRACT human approval (F1.05)."
+    },
+    {
+      "surface": "ASYNCHRONOUS_EVENT_CONTRACT",
+      "strategy": "INTEGER_SCHEMA_VERSION_ENVELOPE",
+      "currentCanonicalVersion": "1",
+      "versionSource": "src/shared/events.ts (DomainEventEnvelope.schemaVersion: number)",
+      "description": "Every DomainEventEnvelope declares a required integer schemaVersion. Additive optional payload fields remain within the current integer version; breaking changes increment schemaVersion.",
+      "breakingChangeRule": "Increment schemaVersion integer and retain dual-read compatibility or explicit upcasters once durable consumers exist (OD-IR-03/T0)."
+    }
+  ],
+  "compatibilityClassifications": [
+    {
+      "id": "BACKWARD_COMPATIBLE",
+      "definition": "Existing consumers using the prior version continue to work unchanged against the new producer/schema."
+    },
+    {
+      "id": "FORWARD_COMPATIBLE",
+      "definition": "Prior consumers safely ignore additive fields/metadata produced by a newer version without failing or coercing values to zero."
+    },
+    {
+      "id": "CONDITIONALLY_COMPATIBLE",
+      "definition": "Compatible only when consumers handle specific evolution patterns (e.g., enum expansion, new optional request parameters with preserved default behavior, or updated error message prose with unchanged ApiErrorCode)."
+    },
+    {
+      "id": "BREAKING_CHANGE",
+      "definition": "Incompatible with existing consumers (removed/renamed field, endpoint, method, or exported symbol; type/unit/scale change; optional-to-required or nullability narrowing; downgraded schemaVersion; tightened validation)."
+    }
+  ],
+  "changeMatrix": {
+    "fields": {
+      "addOptional": "BACKWARD_COMPATIBLE",
+      "addRequired": "BREAKING_CHANGE",
+      "changeTypeOrUnit": "BREAKING_CHANGE",
+      "changeNullabilityToNullable": "CONDITIONALLY_COMPATIBLE",
+      "changeOptionalToRequired": "BREAKING_CHANGE",
+      "removeOrRename": "BREAKING_CHANGE",
+      "deprecate": "BACKWARD_COMPATIBLE"
+    },
+    "methodsAndExports": {
+      "addExport": "BACKWARD_COMPATIBLE",
+      "addOptionalParameter": "BACKWARD_COMPATIBLE",
+      "addRequiredParameter": "BREAKING_CHANGE",
+      "changeReturnType": "BREAKING_CHANGE",
+      "removeOrRename": "BREAKING_CHANGE",
+      "deprecate": "BACKWARD_COMPATIBLE"
+    },
+    "endpoints": {
+      "addEndpoint": "BACKWARD_COMPATIBLE",
+      "addOptionalQueryParam": "BACKWARD_COMPATIBLE",
+      "changeHttpStatusOrErrorCode": "BREAKING_CHANGE",
+      "changePathOrMethod": "BREAKING_CHANGE",
+      "removeEndpoint": "BREAKING_CHANGE",
+      "deprecateEndpoint": "BACKWARD_COMPATIBLE"
+    },
+    "eventProperties": {
+      "addOptionalPayloadField": "FORWARD_COMPATIBLE",
+      "addRequiredEnvelopeField": "BREAKING_CHANGE",
+      "expandEventEnum": "CONDITIONALLY_COMPATIBLE",
+      "changeEventTypeName": "BREAKING_CHANGE",
+      "downgradeSchemaVersion": "BREAKING_CHANGE",
+      "removePayloadField": "BREAKING_CHANGE",
+      "deprecateProperty": "BACKWARD_COMPATIBLE"
+    }
+  },
+  "deprecationLifecycle": {
+    "stages": ["ACTIVE", "DEPRECATED", "MIGRATION_WINDOW", "RETIRED"],
+    "transitionRequirements": {
+      "DEPRECATED": "Requires non-empty deprecationNotice and replacementTarget (no unbacked deprecation claims).",
+      "MIGRATION_WINDOW": "Requires migration guide, consumer inventory from F1.04, and notice of upcoming change; exact SLA/duration pending operational policy owner.",
+      "RETIRED": "Requires retirementEvidence confirming zero active F1.04 consumers and BREAKING_CONTRACT approval under F1.05."
+    },
+    "slaTimelineStatus": "UNSPECIFIED_PENDING_OWNER_APPROVAL"
+  },
+  "consumerCompatibility": {
+    "deployedMultiVersionClientsEvidenced": false,
+    "minimumSupportedRestApiVersion": "v1",
+    "minimumSupportedEventSchemaVersion": "1",
+    "internalInterfacePolicy": "SINGLE_MONOLITH_CO_DEPLOYED",
+    "adoptionTelemetryStatus": "NOT_AVAILABLE_IN_REPOSITORY"
+  },
+  "comparisonRules": {
+    "tool": "scripts/verify-api-versioning.mjs (compareContractSnapshots)",
+    "detects": [
+      "REMOVED_SCHEMA",
+      "REMOVED_EXPORTED_SYMBOL",
+      "SURFACE_CHANGED",
+      "VERSION_DOWNGRADED",
+      "DEPRECATED_WITHOUT_NOTICE",
+      "ADDED_SCHEMA_OR_SYMBOL"
+    ],
+    "defaultUnverifiableNote": "Full AST field-level/nullability diffing and automated PR baseline comparison require Git history (NO_GIT_REPO) or stored baseline snapshots."
+  },
+  "restMountVersioning": [
+    {
+      "mountPath": "/api/health",
+      "urlVersioned": false,
+      "envelopeVersion": "v1",
+      "evidenceFile": "server/routes/health.ts",
+      "evidenceToken": "'/health'"
+    },
+    {
+      "mountPath": "/api/v1/foundation",
+      "urlVersioned": true,
+      "envelopeVersion": "v1",
+      "evidenceFile": "server/routes/health.ts",
+      "evidenceToken": "/foundation"
+    },
+    {
+      "mountPath": "/api/v1/<domain>",
+      "urlVersioned": true,
+      "envelopeVersion": "v1",
+      "evidenceFile": "server/app.ts",
+      "evidenceToken": "${API_BASE_PATH}/${mod.manifest.id}"
+    },
+    {
+      "mountPath": "/api/catalogue",
+      "urlVersioned": false,
+      "envelopeVersion": "v1",
+      "evidenceFile": "server/app.ts",
+      "evidenceToken": "'/api/catalogue'"
+    },
+    {
+      "mountPath": "/api/inventory",
+      "urlVersioned": false,
+      "envelopeVersion": "v1",
+      "evidenceFile": "server/app.ts",
+      "evidenceToken": "'/api/inventory'"
+    },
+    {
+      "mountPath": "/api/warehouses",
+      "urlVersioned": false,
+      "envelopeVersion": "v1",
+      "evidenceFile": "server/app.ts",
+      "evidenceToken": "'/api/warehouses'"
+    },
+    {
+      "mountPath": "/api/distribution",
+      "urlVersioned": false,
+      "envelopeVersion": "v1",
+      "evidenceFile": "server/app.ts",
+      "evidenceToken": "'/api/distribution'"
+    },
+    {
+      "mountPath": "/api/intelligence",
+      "urlVersioned": false,
+      "envelopeVersion": "v1",
+      "evidenceFile": "server/app.ts",
+      "evidenceToken": "'/api/intelligence'"
+    },
+    {
+      "mountPath": "/api/cost-intelligence",
+      "urlVersioned": false,
+      "envelopeVersion": "v1",
+      "evidenceFile": "server/app.ts",
+      "evidenceToken": "'/api/cost-intelligence'"
+    },
+    {
+      "mountPath": "/api/sales-command-centre",
+      "urlVersioned": false,
+      "envelopeVersion": "v1",
+      "evidenceFile": "server/app.ts",
+      "evidenceToken": "'/api/sales-command-centre'"
+    }
+  ],
+  "versionRegistry": [
+    { "schemaId": "SC-01", "surface": "EXTERNAL_REST_API", "ownerModuleId": "mod.shared.core-foundation", "declaredVersion": "v1", "minimumSupportedVersion": "v1", "deprecationStatus": "ACTIVE", "verificationBasis": "STATIC_EVIDENCE_ONLY", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "schemaId": "SC-02", "surface": "EXTERNAL_REST_API", "ownerModuleId": "mod.shared.core-foundation", "declaredVersion": "v1", "minimumSupportedVersion": "v1", "deprecationStatus": "ACTIVE", "verificationBasis": "STATIC_EVIDENCE_ONLY", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "schemaId": "SC-03", "surface": "EXTERNAL_REST_API", "ownerModuleId": "mod.shared.core-foundation", "declaredVersion": "v1", "minimumSupportedVersion": "v1", "deprecationStatus": "ACTIVE", "verificationBasis": "STATIC_EVIDENCE_ONLY", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "schemaId": "SC-04", "surface": "EXTERNAL_REST_API", "ownerModuleId": "mod.shared.core-foundation", "declaredVersion": "v1", "minimumSupportedVersion": "v1", "deprecationStatus": "ACTIVE", "verificationBasis": "STATIC_EVIDENCE_ONLY", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "schemaId": "SC-05", "surface": "INTERNAL_APPLICATION_INTERFACE", "ownerModuleId": "mod.shared.core-foundation", "declaredVersion": "UNVERSIONED_IN_PROCESS", "minimumSupportedVersion": "UNVERSIONED_IN_PROCESS", "deprecationStatus": "ACTIVE", "verificationBasis": "STATIC_EVIDENCE_ONLY", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "schemaId": "SC-06", "surface": "INTERNAL_APPLICATION_INTERFACE", "ownerModuleId": "mod.shared.core-foundation", "declaredVersion": "UNVERSIONED_IN_PROCESS", "minimumSupportedVersion": "UNVERSIONED_IN_PROCESS", "deprecationStatus": "ACTIVE", "verificationBasis": "STATIC_EVIDENCE_ONLY", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "schemaId": "SC-07", "surface": "INTERNAL_APPLICATION_INTERFACE", "ownerModuleId": "mod.server.middleware", "declaredVersion": "UNVERSIONED_IN_PROCESS", "minimumSupportedVersion": "UNVERSIONED_IN_PROCESS", "deprecationStatus": "ACTIVE", "verificationBasis": "STATIC_EVIDENCE_ONLY", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "schemaId": "SC-08", "surface": "INTERNAL_APPLICATION_INTERFACE", "ownerModuleId": "mod.shared.p3-p11-contracts", "declaredVersion": "UNVERSIONED_IN_PROCESS", "minimumSupportedVersion": "UNVERSIONED_IN_PROCESS", "deprecationStatus": "ACTIVE", "verificationBasis": "STATIC_EVIDENCE_ONLY", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "schemaId": "SC-09", "surface": "INTERNAL_APPLICATION_INTERFACE", "ownerModuleId": "mod.shared.p3-p11-contracts", "declaredVersion": "UNVERSIONED_IN_PROCESS", "minimumSupportedVersion": "UNVERSIONED_IN_PROCESS", "deprecationStatus": "ACTIVE", "verificationBasis": "STATIC_EVIDENCE_ONLY", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "schemaId": "SC-10", "surface": "INTERNAL_APPLICATION_INTERFACE", "ownerModuleId": "mod.shared.p3-p11-contracts", "declaredVersion": "UNVERSIONED_IN_PROCESS", "minimumSupportedVersion": "UNVERSIONED_IN_PROCESS", "deprecationStatus": "ACTIVE", "verificationBasis": "STATIC_EVIDENCE_ONLY", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "schemaId": "SC-11", "surface": "INTERNAL_APPLICATION_INTERFACE", "ownerModuleId": "mod.shared.p3-p11-contracts", "declaredVersion": "UNVERSIONED_IN_PROCESS", "minimumSupportedVersion": "UNVERSIONED_IN_PROCESS", "deprecationStatus": "ACTIVE", "verificationBasis": "STATIC_EVIDENCE_ONLY", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "schemaId": "SC-12", "surface": "INTERNAL_APPLICATION_INTERFACE", "ownerModuleId": "mod.shared.p3-p11-contracts", "declaredVersion": "UNVERSIONED_IN_PROCESS", "minimumSupportedVersion": "UNVERSIONED_IN_PROCESS", "deprecationStatus": "ACTIVE", "verificationBasis": "STATIC_EVIDENCE_ONLY", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "schemaId": "SC-13", "surface": "INTERNAL_APPLICATION_INTERFACE", "ownerModuleId": "mod.shared.p3-p11-contracts", "declaredVersion": "UNVERSIONED_IN_PROCESS", "minimumSupportedVersion": "UNVERSIONED_IN_PROCESS", "deprecationStatus": "ACTIVE", "verificationBasis": "STATIC_EVIDENCE_ONLY", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "schemaId": "SC-14", "surface": "EXTERNAL_REST_API", "ownerModuleId": "mod.server.sales", "declaredVersion": "v1", "minimumSupportedVersion": "v1", "deprecationStatus": "ACTIVE", "verificationBasis": "STATIC_EVIDENCE_ONLY", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "schemaId": "SC-15", "surface": "INTERNAL_APPLICATION_INTERFACE", "ownerModuleId": "mod.server.sales", "declaredVersion": "UNVERSIONED_IN_PROCESS", "minimumSupportedVersion": "UNVERSIONED_IN_PROCESS", "deprecationStatus": "ACTIVE", "verificationBasis": "STATIC_EVIDENCE_ONLY", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "schemaId": "SC-16", "surface": "ASYNCHRONOUS_EVENT_CONTRACT", "ownerModuleId": "mod.shared.core-foundation", "declaredVersion": "1", "minimumSupportedVersion": "1", "deprecationStatus": "ACTIVE", "verificationBasis": "STATIC_EVIDENCE_ONLY", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "schemaId": "SC-17", "surface": "ASYNCHRONOUS_EVENT_CONTRACT", "ownerModuleId": "mod.shared.core-foundation", "declaredVersion": "1", "minimumSupportedVersion": "1", "deprecationStatus": "ACTIVE", "verificationBasis": "STATIC_EVIDENCE_ONLY", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "schemaId": "SC-18", "surface": "ASYNCHRONOUS_EVENT_CONTRACT", "ownerModuleId": "mod.server.events", "declaredVersion": "1", "minimumSupportedVersion": "1", "deprecationStatus": "ACTIVE", "verificationBasis": "STATIC_EVIDENCE_ONLY", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "schemaId": "SC-19", "surface": "ASYNCHRONOUS_EVENT_CONTRACT", "ownerModuleId": "mod.shared.p3-p11-contracts", "declaredVersion": "1", "minimumSupportedVersion": "1", "deprecationStatus": "ACTIVE", "verificationBasis": "STATIC_EVIDENCE_ONLY", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" },
+    { "schemaId": "SC-20", "surface": "ASYNCHRONOUS_EVENT_CONTRACT", "ownerModuleId": "mod.shared.p3-p11-contracts", "declaredVersion": "1", "minimumSupportedVersion": "1", "deprecationStatus": "ACTIVE", "verificationBasis": "STATIC_EVIDENCE_ONLY", "ownerHandle": "PENDING_OWNER_ASSIGNMENT" }
+  ],
+  "unresolvedGaps": [
+    {
+      "id": "VG-01",
+      "status": "OPEN",
+      "title": "Existing feature REST routes lack /v1/ URL path prefix",
+      "evidence": "Only /api/v1/foundation and /api/v1/<domain> boundary stubs use /api/v1/; 8 mounted feature/health paths (/api/health, /api/catalogue, /api/inventory, /api/warehouses, /api/distribution, /api/intelligence, /api/cost-intelligence, /api/sales-command-centre) rely on envelope meta.apiVersion='v1'."
+    },
+    {
+      "id": "VG-02",
+      "status": "OPEN",
+      "title": "No deployed multi-version client adoption or telemetry evidence",
+      "evidence": "No production traffic logs, client version metrics, or deployed API versions exist inside this repository."
+    },
+    {
+      "id": "VG-03",
+      "status": "OPEN",
+      "title": "Compatibility evidence is static only (no consumer-driven runtime contract tests)",
+      "evidence": "All 20 registry entries record verificationBasis='STATIC_EVIDENCE_ONLY'. No Pact/OpenAPI runtime contract-verification harness exists."
+    },
+    {
+      "id": "VG-04",
+      "status": "OPEN",
+      "title": "No Git history or automated PR baseline snapshot for AST field-level diffing",
+      "evidence": "compareContractSnapshots() detects schema/symbol/surface/version regressions against supplied JSON snapshots, but NO_GIT_REPO prevents automatic PR-base comparison."
+    },
+    {
+      "id": "VG-05",
+      "status": "OPEN",
+      "title": "No durable event version registry, upcasters, or wired subscribers",
+      "evidence": "DomainEventBus is in-memory only with 0 wired subscribers (OD-IR-03, OD-IR-T0); no event schema upcaster pipeline exists."
+    },
+    {
+      "id": "VG-06",
+      "status": "OPEN",
+      "title": "Deprecation SLA timelines and human owner handles pending approval",
+      "evidence": "All 20 version entries carry PENDING_OWNER_ASSIGNMENT (OD-IR-10) and slaTimelineStatus='UNSPECIFIED_PENDING_OWNER_APPROVAL'."
+    }
+  ]
+}

@@ -1,0 +1,143 @@
+{
+  "policyVersion": "f1.05.v1",
+  "description": "Enforceable engineering standards and controlled change-governance policy for DISTROVA Phase 2. Zero fabricated approvals, owners, or external EGRS/PEQ requirements.",
+  "hostingEnforcementActive": false,
+  "standards": [
+    {
+      "id": "STD-01",
+      "area": "naming_structure_maintainability",
+      "summary": "Preserve single-package modular-monolith layout, explicit .ts/.tsx relative extensions, strict TypeScript, aligned @/* alias, and tests strictly under tests/."
+    },
+    {
+      "id": "STD-02",
+      "area": "error_handling_validation",
+      "summary": "Fail closed on malformed/untrusted input, reject empty catch blocks, and emit sanitized API error envelopes."
+    },
+    {
+      "id": "STD-03",
+      "area": "type_safety_prohibited_patterns",
+      "summary": "Prohibit eval(), new Function(), @ts-ignore, @ts-nocheck, @ts-expect-error, explicit any (: any / as any), dangerouslySetInnerHTML, .innerHTML=, .outerHTML=, and document.write() in src/ and server/."
+    },
+    {
+      "id": "STD-04",
+      "area": "documentation_comments",
+      "summary": "Maintain concise module header invariants and non-claims; preserve existing historical phase specifications and reports unmodified."
+    },
+    {
+      "id": "STD-05",
+      "area": "logging_sensitive_data",
+      "summary": "Prohibit console.log() in src/ and server/, forbid secrets in .env.example and source files, and never log tokens, credentials, or raw PII."
+    },
+    {
+      "id": "STD-06",
+      "area": "test_expectations",
+      "summary": "Require focused positive and negative node:test suites in tests/ matching the change class; run npm run test:all for broad changes while preserving OBS-P3713-02 (23-file legacy scripts.test lock)."
+    }
+  ],
+  "changeClasses": [
+    {
+      "id": "routine",
+      "riskLevel": "LOW",
+      "description": "Non-contract documentation edits, typo fixes, local UI copy, or additive isolated test cases.",
+      "pathPatterns": ["docs/*.md", "src/components/**/*.tsx", "tests/*.test.ts"],
+      "requiredChecks": ["verify:workspace", "verify:governance", "verify:standards", "lint"],
+      "requiredEvidence": ["Scoped file diff summary", "Targeted command/test output"],
+      "compatibilityChecks": ["Confirm no unintended edits to protected paths or public signatures"],
+      "minimumIndependentHumanApprovals": 1,
+      "requiredApproverRoles": ["Peer Engineer (independent human reviewer; handle PENDING_OWNER_ASSIGNMENT)"],
+      "approvalStatus": "PENDING_OWNER_ASSIGNMENT",
+      "aiCanApprove": false
+    },
+    {
+      "id": "architectural",
+      "riskLevel": "HIGH",
+      "description": "Changes to module/domain boundaries, build/workspace config, CI workflows, validators, ownership registry, or cross-domain dependencies.",
+      "pathPatterns": ["server/modules/**", "docs/architecture-boundary-policy.json", "docs/module-ownership-registry.json", "docs/engineering-standards-policy.json", "package.json", "tsconfig.json", "vite.config.ts", "scripts/**", ".github/**"],
+      "requiredChecks": ["verify:workspace", "verify:governance", "verify:architecture", "verify:ownership", "verify:standards", "lint", "build"],
+      "requiredEvidence": ["Task/decision reference ID", "Impact summary on AB-01..AB-13, BE-01..BE-04, AE-01..AE-08", "Full F1 validator and test suite output"],
+      "compatibilityChecks": ["Zero new circular dependencies", "No unapproved cross-domain runtime imports", "SHA-256 baseline diff while NO_GIT_REPO"],
+      "minimumIndependentHumanApprovals": 1,
+      "requiredApproverRoles": ["Technical Owner / Lead Engineer", "Repository Owner / CI Owner (for .github/ and lockfile)"],
+      "approvalStatus": "PENDING_OWNER_ASSIGNMENT",
+      "aiCanApprove": false
+    },
+    {
+      "id": "security-sensitive",
+      "riskLevel": "CRITICAL",
+      "description": "Changes affecting tenant isolation, RBAC/SoD, auth resolvers, security guards, middleware, environment/secret config, PII rules, or AI authority boundaries.",
+      "pathPatterns": ["src/shared/security*.ts", "src/shared/*Security*.ts", "src/shared/tenantAuthorizationBoundaryAssessment.ts", "server/middleware/**", "server/config/**", ".env.example", ".gitignore", "SECURITY.md", "metadata.json"],
+      "requiredChecks": ["verify:workspace", "verify:governance", "verify:architecture", "verify:ownership", "verify:standards", "lint", "build"],
+      "requiredEvidence": ["Security impact and threat review", "Negative fail-closed test evidence", "Secret hygiene confirmation"],
+      "compatibilityChecks": ["AI_AUTHORITY_MODE=advisory_only preserved", "Fail-closed 401/403 defaults preserved", "Zero secrets or PII added"],
+      "minimumIndependentHumanApprovals": 2,
+      "requiredApproverRoles": ["Security Owner", "Technical Owner / Lead Engineer"],
+      "approvalStatus": "PENDING_OWNER_ASSIGNMENT",
+      "aiCanApprove": false
+    },
+    {
+      "id": "data-model",
+      "riskLevel": "CRITICAL",
+      "description": "Changes to database configuration/adapters, schemas, migrations, UnitOfWork lock order, exact BigInt money/quantity invariants, or authoritative ledger/batch/reservation ownership.",
+      "pathPatterns": ["server/db/**", "server/modules/core-distribution/inventory/**", "src/shared/money.ts", "src/shared/quantity.ts", "src/shared/inventory*.ts", "src/shared/batchInventory.ts"],
+      "requiredChecks": ["verify:workspace", "verify:governance", "verify:architecture", "verify:ownership", "verify:standards", "lint", "build", "test:all"],
+      "requiredEvidence": ["Decision register authorization (OD-IR-01..06 / OD-IR-T0)", "Single data-ownership uniqueness check", "Rollback/forward-only safety notes"],
+      "compatibilityChecks": ["BigInt paisa and QUANTITY_SCALE=1000 preserved", "realPostgresVerified stays false until live PG verified", "WAREHOUSE_POSTING_DISABLED preserved unless authorized"],
+      "minimumIndependentHumanApprovals": 2,
+      "requiredApproverRoles": ["Technical Owner / Lead Engineer", "Security Owner (for RLS/roles)"],
+      "approvalStatus": "PENDING_OWNER_ASSIGNMENT",
+      "aiCanApprove": false
+    },
+    {
+      "id": "breaking-contract",
+      "riskLevel": "CRITICAL",
+      "description": "Breaking changes to versioned shared contracts, exported symbols, frozen legacy barrel, API envelopes/routes, event schemas, or locked domain tiers.",
+      "pathPatterns": ["src/shared/index.ts", "src/shared/constants.ts", "src/shared/domains.ts", "src/shared/api.ts", "src/shared/events.ts", "src/shared/deliveryContracts.ts"],
+      "requiredChecks": ["verify:workspace", "verify:governance", "verify:architecture", "verify:ownership", "verify:standards", "lint", "build", "test:all"],
+      "requiredEvidence": ["Version bump / migration plan", "Consumer impact matrix across src/ and server/", "Explicit owner sign-off record"],
+      "compatibilityChecks": ["DELIVERY_LOCK_SUB_TIER='5.75' preserved unless authorized", "Frozen 29-export legacy barrel preserved (P5-P11 deep-import only)", "Backward-compatibility or explicit deprecation documented"],
+      "minimumIndependentHumanApprovals": 2,
+      "requiredApproverRoles": ["Technical Owner / Lead Engineer", "Product Owner / Affected Domain Owner"],
+      "approvalStatus": "PENDING_OWNER_ASSIGNMENT",
+      "aiCanApprove": false
+    }
+  ],
+  "preserves": {
+    "acceptedMilestones": ["F1.01", "F1.02", "F1.03", "F1.04"],
+    "architectureRules": "AB-01..AB-13",
+    "baselineDebt": ["BE-01", "BE-02", "BE-03", "BE-04"],
+    "approvedExceptions": ["AE-01", "AE-02", "AE-03", "AE-04", "AE-05", "AE-06", "AE-07", "AE-08"],
+    "legacyLocks": ["OBS-P3713-02", "DELIVERY_LOCK_SUB_TIER=5.75", "WAREHOUSE_POSTING_DISABLED", "realPostgresVerified=false", "AI_AUTHORITY_MODE=advisory_only"]
+  },
+  "unresolvedDependencies": [
+    {
+      "id": "EGRS",
+      "status": "MISSING_EXTERNAL_SPECIFICATION",
+      "reference": "OBS-P3713-06 / WP1-OD-08",
+      "note": "Standalone EGRS specification document is absent locally; F1.05 invents zero EGRS requirements."
+    },
+    {
+      "id": "PEQ",
+      "status": "MISSING_EXTERNAL_SPECIFICATION",
+      "reference": "OBS-P3713-06 / WP1-OD-08",
+      "note": "Standalone PEQ specification document is absent locally; F1.05 invents zero PEQ requirements."
+    },
+    {
+      "id": "NO_GIT_REPO",
+      "status": "HOSTING_NOT_CONFIGURED",
+      "reference": "OD-IR-10",
+      "note": ".git absent; branch protection, CI merge gates, CODEOWNERS, and approval counts are NOT enforced at hosting level."
+    },
+    {
+      "id": "OWNER_HANDLES",
+      "status": "PENDING_OWNER_ASSIGNMENT",
+      "reference": "UO-01 / OD-IR-10",
+      "note": "23/23 module owner handles and formal approver identities remain unassigned."
+    },
+    {
+      "id": "LOCKFILE_ALIGNMENT",
+      "status": "PENDING_OWNER_APPROVAL",
+      "reference": "OD-IR-08",
+      "note": "bun.lock present without package-lock.json."
+    }
+  ]
+}

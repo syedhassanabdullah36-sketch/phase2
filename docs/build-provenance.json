@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "f1.26.provenance.v1",
+  "policyVersion": "f1.26.v1",
+  "sourceIdentity": {
+    "hasGitRepository": false,
+    "mode": "LOCAL_SOURCE_TREE_DIGEST_NO_GIT",
+    "commitSha": null,
+    "sourceTreeFileCount": 419,
+    "sourceTreeDigestSha256": "e75970bc5fd9c63a4bd01647e332b580457c15ae62bb96f6d14d013d91da8fb2",
+    "sourceTreeScope": [
+      "src/",
+      "server/",
+      "server.ts",
+      "index.html",
+      "package.json",
+      "bun.lock",
+      "tsconfig.json",
+      "vite.config.ts"
+    ],
+    "note": "No .git repository present (NO_GIT_REPO / OD-IR-10). Commit SHA is intentionally null and never fabricated."
+  },
+  "buildCommand": "vite build && esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server.js",
+  "buildConfiguration": {
+    "packageType": "module",
+    "tsconfigPath": "tsconfig.json",
+    "tsconfigTarget": "ES2022",
+    "tsconfigModule": "ESNext",
+    "tsconfigStrict": true,
+    "viteConfigPath": "vite.config.ts",
+    "viteConfigSha256": "c26dd9aca1b9f536c202de1d2da73a51dde24118eb457321ccbb9ae85c116780",
+    "serverBundleMode": "esbuild_esm_packages_external"
+  },
+  "toolchainVersions": {
+    "node": "v22.24.0",
+    "npm": "10.9.9",
+    "bun": "1.4.5",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "esbuild": "0.25.12",
+    "tsx": "4.23.18",
+    "platform": "linux",
+    "arch": "x64"
+  },
+  "dependencyLockfile": {
+    "path": "bun.lock",
+    "lockfileVersion": 2,
+    "bytes": 68303,
+    "sha256": "4b896b17b0c937642d98da1e5b6f344ef7b7674141722ab00101cc79bfc81d36",
+    "entryCount": 292,
+    "sha512IntegrityCount": 292
+  },
+  "buildTimestamp": "2026-12-30T15:02:13.881Z",
+  "buildResult": "SUCCESS",
+  "artifactSummary": {
+    "manifestPath": "docs/artifact-manifest.json",
+    "artifactCount": 4,
+    "manifestRootSha256": "92d36b13d6154328af88b6c1ccda7adc8fa51e39bcd083ca0736d19a54ef0f75"
+  },
+  "sbomSummary": {
+    "path": "docs/sbom.cdx.json",
+    "format": "CycloneDX",
+    "specVersion": "1.5",
+    "totalComponentsCount": 294,
+    "unresolvedDependencyEdgeCount": 0,
+    "missingLicenseCount": 111
+  },
+  "capabilities": {
+    "cryptographicallySigned": false,
+    "attestationGenerated": false,
+    "ciProvenanceActive": false,
+    "remoteTransparencyLogActive": false,
+    "reproducibilityVerified": false
+  },
+  "secretValuesIncluded": false
+}

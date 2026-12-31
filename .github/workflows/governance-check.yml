@@ -1,0 +1,63 @@
+# DISTROVA Phase 2 — Staged Governance & Workspace CI Workflow
+#
+# STATUS: STAGED / INACTIVE LOCALLY (workspace currently in NO_GIT_REPO mode; OD-IR-10).
+# Activates automatically only after the Repository Administrator connects the
+# authoritative GitHub repository and enables required status checks in branch protection.
+#
+# Uses existing zero-dependency local scripts and read-only repository permissions.
+
+name: DISTROVA Governance & Workspace Check
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: governance-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  governance:
+    name: Workspace, Governance, Typecheck & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Verify workspace foundation (F1.01)
+        run: node scripts/verify-workspace.mjs
+
+      - name: Verify repository governance (F1.02)
+        run: node scripts/verify-governance.mjs
+
+      - name: Verify architecture boundaries & ownership (F1.03 / F1.04)
+        run: node scripts/verify-architecture.mjs
+
+      - name: Verify module ownership registry (F1.04)
+        run: node scripts/verify-ownership.mjs
+
+      - name: Verify engineering standards & change governance (F1.05)
+        run: node scripts/verify-standards.mjs
+
+      - name: TypeScript typecheck
+        run: npm run lint
+
+      - name: Build frontend and server bundle
+        run: npm run build
+
+      - name: Run F1 foundation, governance, architecture, ownership, standards & dependency-graph tests
+        run: npx tsx --test tests/workspaceFoundation.test.ts tests/repositoryGovernance.test.ts tests/architectureBoundaries.test.ts tests/moduleOwnership.test.ts tests/engineeringStandards.test.ts tests/domainDependencyGraph.test.ts

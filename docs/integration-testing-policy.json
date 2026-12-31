@@ -1,0 +1,162 @@
+{
+  "policyVersion": "f1.19.v1",
+  "task": "F1.19 — Integration Testing Infrastructure",
+  "authoritativeReferences": [
+    "package.json",
+    "scripts/run-all-tests.mjs",
+    "server/db/unitOfWork.ts",
+    "server/events/eventBus.ts",
+    "tests/startup.test.ts",
+    "docs/unit-testing-policy.json",
+    "docs/toolchain-command-registry.json",
+    "docs/module-interaction-contracts.json",
+    "docs/internal-api-standards.json",
+    "docs/api-contract-governance.json",
+    "docs/api-versioning-compatibility.json",
+    "docs/sync-communication-standards.json",
+    "docs/async-events-standards.json",
+    "docs/transaction-consistency-standards.json"
+  ],
+  "classifications": [
+    {
+      "id": "MODULE_TO_MODULE",
+      "description": "Verifies real cross-module or cross-domain interactions, adapters, and contracts across DISTROVA modules without mocking the boundary under test."
+    },
+    {
+      "id": "SERVICE_BOUNDARY",
+      "description": "Verifies HTTP routers, request/response envelopes, validation, error classification, and authentication/authorization boundaries."
+    },
+    {
+      "id": "PERSISTENCE_BOUNDARY",
+      "description": "Verifies database/storage adapters, transaction lifecycle, lock ordering, and fail-closed rollback rules. Currently driver-agnostic / unavailable for live PostgreSQL or SQLite."
+    },
+    {
+      "id": "CONFIG_AND_INFRASTRUCTURE",
+      "description": "Verifies production bundle boot, environment configuration loading, health checks, and runtime boundary responses."
+    }
+  ],
+  "boundaryFidelityLevels": [
+    {
+      "id": "REAL_RUNTIME_VERIFIED",
+      "description": "Executes real built server process or live local loopback HTTP endpoint."
+    },
+    {
+      "id": "IN_PROCESS_REAL_MODULE",
+      "description": "Executes real in-process module/router/service implementations without mocking the primary target contract."
+    },
+    {
+      "id": "CONTROLLED_TEST_DOUBLE",
+      "description": "Uses deterministic in-memory doubles or synthetic adapters; must NEVER be labeled as real database or broker integration."
+    },
+    {
+      "id": "UNAVAILABLE_FAIL_CLOSED",
+      "description": "Real backing infrastructure is absent; implementation fails closed (e.g., UnavailablePostgresDriverAdapter)."
+    }
+  ],
+  "infrastructureReality": {
+    "postgresInstalled": false,
+    "postgresVerified": false,
+    "sqliteDriverInstalled": false,
+    "redisInstalled": false,
+    "messageBrokerInstalled": false,
+    "transactionalOutboxImplemented": false,
+    "inProcessEventBusPresent": true,
+    "driverAgnosticUnitOfWorkPresent": true,
+    "honestyNote": "No PostgreSQL (pg/drizzle-orm), SQLite (better-sqlite3/sqlite3), Redis, or durable message broker package is installed. server/events/eventBus.ts is in-memory only (max 5000 keys) and server/db/unitOfWork.ts defaults to UnavailablePostgresDriverAdapter (realPostgresVerified=false)."
+  },
+  "realDatabaseIntegrationTests": [],
+  "contractTraceability": [
+    { "standard": "F1.06", "file": "docs/module-interaction-contracts.json", "scope": "Module-to-module interaction registry (41 interactions)" },
+    { "standard": "F1.07", "file": "docs/internal-api-standards.json", "scope": "Internal interface contracts (22 interfaces)" },
+    { "standard": "F1.08", "file": "docs/api-contract-governance.json", "scope": "Request/response and error schema governance (20 schemas)" },
+    { "standard": "F1.09", "file": "docs/api-versioning-compatibility.json", "scope": "REST/internal/event versioning and compatibility rules" },
+    { "standard": "F1.10", "file": "docs/sync-communication-standards.json", "scope": "Synchronous request lifecycle, timeouts, retries, idempotency" },
+    { "standard": "F1.11", "file": "docs/async-events-standards.json", "scope": "In-process event bus contracts and unimplemented outbox boundaries" },
+    { "standard": "F1.12", "file": "docs/transaction-consistency-standards.json", "scope": "Transaction boundaries, lock order, and consistency guarantees" }
+  ],
+  "setupTeardownAndIsolationPolicy": {
+    "forbidProductionServiceCalls": true,
+    "syntheticFixturesOnly": true,
+    "ephemeralLocalhostPortsOnly": true,
+    "requireCleanupInFinally": true,
+    "allowedLocalHosts": ["127.0.0.1", "localhost", "example.com", "example.invalid"],
+    "deterministicOrderingRunner": "scripts/run-all-tests.mjs",
+    "legacyScriptsTestFileCount": 23
+  },
+  "failureAndResilienceScenarios": [
+    { "id": "FAILURE_PROPAGATION", "status": "verified_in_process_and_http", "note": "Fail-closed errors, HTTP 4xx/5xx/501 envelopes, and invalid config throws verified." },
+    { "id": "TIMEOUT_HANDLING", "status": "partial_startup_probe_only", "note": "waitForHealth timeout verified in startup.test.ts; external downstream timeout tests pending live integrations." },
+    { "id": "DUPLICATE_REQUEST_IDEMPOTENCY", "status": "verified_in_process_only", "note": "Verified on in-process event bus and domain modules; durable DB-backed idempotency pending PostgreSQL (IT-GAP-01)." },
+    { "id": "PARTIAL_FAILURE_AND_ROLLBACK", "status": "contract_double_only", "note": "Lifecycle/rollback state machine covered via UnitOfWork doubles; real SQL ACID rollback NOT verified (IT-GAP-02)." },
+    { "id": "TENANT_ISOLATION", "status": "verified_in_process_only", "note": "TenantContext checks verified in application modules and UnitOfWork guards; PostgreSQL RLS NOT verified (IT-GAP-02)." }
+  ],
+  "registeredSuites": [
+    { "file": "tests/startup.test.ts", "classification": "CONFIG_AND_INFRASTRUCTURE", "fidelity": "REAL_RUNTIME_VERIFIED", "contractRefs": ["F1.08", "F1.10", "F1.16"] },
+    { "file": "tests/envConfig.test.ts", "classification": "CONFIG_AND_INFRASTRUCTURE", "fidelity": "IN_PROCESS_REAL_MODULE", "contractRefs": ["F1.16"] },
+    { "file": "tests/foundation.test.ts", "classification": "CONFIG_AND_INFRASTRUCTURE", "fidelity": "IN_PROCESS_REAL_MODULE", "contractRefs": ["F1.06", "F1.10"] },
+    { "file": "tests/batchInventoryApi.test.ts", "classification": "SERVICE_BOUNDARY", "fidelity": "IN_PROCESS_REAL_MODULE", "contractRefs": ["F1.07", "F1.08", "F1.10"] },
+    { "file": "tests/catalogueApi.test.ts", "classification": "SERVICE_BOUNDARY", "fidelity": "IN_PROCESS_REAL_MODULE", "contractRefs": ["F1.07", "F1.08", "F1.10"] },
+    { "file": "tests/costIntelligenceSecurityApi.test.ts", "classification": "SERVICE_BOUNDARY", "fidelity": "IN_PROCESS_REAL_MODULE", "contractRefs": ["F1.07", "F1.08", "F1.10"] },
+    { "file": "tests/distributionSecurityApi.test.ts", "classification": "SERVICE_BOUNDARY", "fidelity": "IN_PROCESS_REAL_MODULE", "contractRefs": ["F1.07", "F1.08", "F1.10"] },
+    { "file": "tests/intelligenceSecurityApi.test.ts", "classification": "SERVICE_BOUNDARY", "fidelity": "IN_PROCESS_REAL_MODULE", "contractRefs": ["F1.07", "F1.08", "F1.10"] },
+    { "file": "tests/inventoryApi.test.ts", "classification": "SERVICE_BOUNDARY", "fidelity": "IN_PROCESS_REAL_MODULE", "contractRefs": ["F1.07", "F1.08", "F1.10"] },
+    { "file": "tests/taxonomyApi.test.ts", "classification": "SERVICE_BOUNDARY", "fidelity": "IN_PROCESS_REAL_MODULE", "contractRefs": ["F1.07", "F1.08", "F1.10"] },
+    { "file": "tests/warehouseApi.test.ts", "classification": "SERVICE_BOUNDARY", "fidelity": "IN_PROCESS_REAL_MODULE", "contractRefs": ["F1.07", "F1.08", "F1.10"] },
+    { "file": "tests/crossDomainExceptionDiagnostics.test.ts", "classification": "MODULE_TO_MODULE", "fidelity": "IN_PROCESS_REAL_MODULE", "contractRefs": ["F1.06", "F1.07"] },
+    { "file": "tests/crossDomainIntegrationContracts.test.ts", "classification": "MODULE_TO_MODULE", "fidelity": "IN_PROCESS_REAL_MODULE", "contractRefs": ["F1.06", "F1.07", "F1.08"] },
+    { "file": "tests/p10CrossDomainIntegrationContracts.test.ts", "classification": "MODULE_TO_MODULE", "fidelity": "IN_PROCESS_REAL_MODULE", "contractRefs": ["F1.06", "F1.08", "F1.11"] },
+    { "file": "tests/p3.10.10.adversarialIntegration.test.ts", "classification": "MODULE_TO_MODULE", "fidelity": "IN_PROCESS_REAL_MODULE", "contractRefs": ["F1.06", "F1.10", "F1.12"] },
+    { "file": "tests/p372DomainIntegration.test.ts", "classification": "MODULE_TO_MODULE", "fidelity": "IN_PROCESS_REAL_MODULE", "contractRefs": ["F1.06", "F1.07"] },
+    { "file": "tests/p373Integration.test.ts", "classification": "MODULE_TO_MODULE", "fidelity": "IN_PROCESS_REAL_MODULE", "contractRefs": ["F1.06", "F1.07"] },
+    { "file": "tests/p374Integration.test.ts", "classification": "MODULE_TO_MODULE", "fidelity": "IN_PROCESS_REAL_MODULE", "contractRefs": ["F1.06", "F1.07"] },
+    { "file": "tests/p5CrossDomainCompatibility.test.ts", "classification": "MODULE_TO_MODULE", "fidelity": "IN_PROCESS_REAL_MODULE", "contractRefs": ["F1.06", "F1.09"] },
+    { "file": "tests/p6.20.integrationReview.test.ts", "classification": "MODULE_TO_MODULE", "fidelity": "IN_PROCESS_REAL_MODULE", "contractRefs": ["F1.06", "F1.12"] },
+    { "file": "tests/partySupplierPerformanceBridge.test.ts", "classification": "MODULE_TO_MODULE", "fidelity": "IN_PROCESS_REAL_MODULE", "contractRefs": ["F1.06", "F1.07"] },
+    { "file": "tests/reservationIntegration.test.ts", "classification": "MODULE_TO_MODULE", "fidelity": "IN_PROCESS_REAL_MODULE", "contractRefs": ["F1.06", "F1.12"] },
+    { "file": "tests/vanCommercialIntegrationContracts.test.ts", "classification": "MODULE_TO_MODULE", "fidelity": "IN_PROCESS_REAL_MODULE", "contractRefs": ["F1.06", "F1.08"] }
+  ],
+  "unresolvedGaps": [
+    {
+      "id": "IT-GAP-01",
+      "severity": "high",
+      "status": "open",
+      "title": "No live PostgreSQL driver or test server installed",
+      "detail": "Neither pg nor drizzle-orm is installed in package.json. Real database integration testing remains pending (RC-DB-01, OD-IR-01..06, realPostgresVerified=false)."
+    },
+    {
+      "id": "IT-GAP-02",
+      "severity": "high",
+      "status": "open",
+      "title": "Real SQL ACID rollback, RLS, and row-locking tests are not yet possible",
+      "detail": "server/db/unitOfWork.ts provides driver-agnostic lifecycle contracts defaulting to UnavailablePostgresDriverAdapter. Real commit/rollback, SELECT ... FOR UPDATE, and RLS enforcement require a live PostgreSQL instance."
+    },
+    {
+      "id": "IT-GAP-03",
+      "severity": "medium",
+      "status": "open",
+      "title": "No SQLite driver, Redis, or durable message broker/transactional outbox installed",
+      "detail": "server/events/eventBus.ts is an in-process memory bus (capped at 5000 idempotency keys); durable outbox delivery, broker retries, and DLQ behavior are not yet implemented or testable."
+    },
+    {
+      "id": "IT-GAP-04",
+      "severity": "medium",
+      "status": "open",
+      "title": "No sandbox replay suite for external SaaS or Gemini API integrations",
+      "detail": "Production external service calls are prohibited in automated tests; recorded sandbox contract fixtures are not yet wired."
+    },
+    {
+      "id": "IT-GAP-05",
+      "severity": "low",
+      "status": "open",
+      "title": "No standalone test:integration npm script separate from test:start / test:p5 / test:all",
+      "detail": "Integration suites run via npm run test:start, npm run test:p5, targeted npx tsx --test invocations, or full discovery npm run test:all."
+    },
+    {
+      "id": "IT-GAP-06",
+      "severity": "medium",
+      "status": "open",
+      "title": "Staged CI workflow inactive and omits verify:integration-testing / test:start",
+      "detail": ".github/workflows/governance-check.yml remains staged/inactive under NO_GIT_REPO (OD-IR-10)."
+    }
+  ]
+}

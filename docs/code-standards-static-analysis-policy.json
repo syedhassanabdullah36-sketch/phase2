@@ -1,0 +1,190 @@
+{
+  "policyVersion": "f1.15.v1",
+  "description": "Enforceable code-standards and static-analysis policy for DISTROVA using already-installed zero-dependency tooling (Node ESM validators, tsc --noEmit, and .editorconfig). Zero new dependencies, zero mass formatting/refactoring, and preserves F1.14's 667 double-assertion ratchet.",
+  "severityLevels": [
+    {
+      "id": "ERROR",
+      "blocksVerification": true,
+      "description": "Blocks verify:quality and verify:architecture immediately (new violations, forbidden unsafe constructs, or breached baseline ratchets)."
+    },
+    {
+      "id": "WARNING",
+      "blocksVerification": false,
+      "description": "Reported honestly for tracked legacy debt ceilings, oversized files, or missing optional tooling without falsely claiming clean analysis."
+    },
+    {
+      "id": "INFORMATION",
+      "blocksVerification": false,
+      "description": "Contextual notices (e.g., pending human owner handles under OD-IR-10, unconfigured third-party linters)."
+    }
+  ],
+  "existingToolingStatus": {
+    "editorConfig": {
+      "configFile": ".editorconfig",
+      "status": "CONFIGURED_AND_ENFORCED",
+      "enforcedDefaults": {
+        "endOfLine": "lf",
+        "indentStyle": "space",
+        "insertFinalNewline": true
+      }
+    },
+    "typeScriptCompiler": {
+      "configFile": "tsconfig.json",
+      "command": "npm run lint",
+      "status": "CONFIGURED_AND_ENFORCED",
+      "note": "Checks strict types, noUnusedLocals, noUnusedParameters, and noFallthroughCasesInSwitch."
+    },
+    "thirdPartyLinters": {
+      "eslintInstalled": false,
+      "prettierInstalled": false,
+      "biomeInstalled": false,
+      "oxlintInstalled": false,
+      "stylelintInstalled": false,
+      "note": "Zero third-party linter/formatter packages installed; F1.15 adds no dependencies and enforces standards via zero-dependency Node ESM validation plus tsc --noEmit and .editorconfig."
+    },
+    "governanceCiWorkflow": {
+      "file": ".github/workflows/governance-check.yml",
+      "status": "STAGED_INACTIVE_NO_GIT_REPO",
+      "note": "Preserved unmodified; runs verify-architecture.mjs which automatically executes F1.04 and F1.06-F1.15 validators."
+    }
+  },
+  "rules": [
+    {
+      "id": "SA-01",
+      "area": "naming_and_code_organization",
+      "severity": "ERROR",
+      "enforcement": "AUTOMATED_VIA_F101_F103_F105",
+      "requirement": "Preserve modular-monolith layout, explicit .ts/.tsx relative extensions, @/* alias alignment, and tests strictly under tests/."
+    },
+    {
+      "id": "SA-02",
+      "area": "readability_and_maintainability",
+      "severity": "WARNING",
+      "enforcement": "POLICY_AND_FILE_SIZE_TRACKING",
+      "requirement": "Prefer focused, readable modules; avoid growing the 158 existing production files over 1000 lines without splitting or explicit justification."
+    },
+    {
+      "id": "SA-03",
+      "area": "complexity_and_function_size",
+      "severity": "WARNING",
+      "enforcement": "POLICY_AND_REVIEW_NO_AST_LINTER",
+      "requirement": "Keep new functions small with low branching depth and early returns. Full AST cyclomatic-complexity enforcement awaits an approved linter dependency."
+    },
+    {
+      "id": "SA-04",
+      "area": "dead_and_unreachable_code",
+      "severity": "ERROR",
+      "enforcement": "AUTOMATED_VIA_TSC_AND_VALIDATOR",
+      "requirement": "noUnusedLocals and noUnusedParameters are enforced by tsc --noEmit; debugger statements are blocked at 0."
+    },
+    {
+      "id": "SA-05",
+      "area": "duplicate_implementation_patterns",
+      "severity": "WARNING",
+      "enforcement": "POLICY_AND_REVIEW_NO_CLONE_DETECTOR",
+      "requirement": "Reuse shared contracts, helpers, and precision utilities rather than copy-pasting business logic. Automated token/AST clone detection is not yet implemented."
+    },
+    {
+      "id": "SA-06",
+      "area": "unsafe_suppressions_and_ignored_errors",
+      "severity": "ERROR",
+      "enforcement": "AUTOMATED_RATCHET",
+      "requirement": "eval()/new Function()=0, console.log()=0, debugger=0; lint suppressions capped at baseline 7 and empty catch blocks capped at baseline 4 (comment-only catches); net-new suppressions or empty catches fail validation."
+    },
+    {
+      "id": "SA-07",
+      "area": "import_ordering_and_unused_imports",
+      "severity": "ERROR",
+      "enforcement": "AUTOMATED_VIA_TSC_AND_F103",
+      "requirement": "Unused imports fail tsc --noEmit (noUnusedLocals); cross-layer and circular imports fail verify:architecture. Automated import-group sorting awaits an approved linter."
+    },
+    {
+      "id": "SA-08",
+      "area": "consistent_formatting",
+      "severity": "ERROR",
+      "enforcement": "AUTOMATED_EDITORCONFIG_HYGIENE",
+      "requirement": "Production TS/TSX files must use LF line endings (0 CRLF), space indentation (0 tab-indented files), and trailing newline (0 missing) per .editorconfig."
+    }
+  ],
+  "baselineRatchet": {
+    "scope": ["src", "server", "server.ts"],
+    "scannedProdTsFiles": 396,
+    "maxDebuggerStatements": 0,
+    "maxEvalOrNewFunction": 0,
+    "maxConsoleLogCalls": 0,
+    "maxLintSuppressions": 7,
+    "maxEmptyCatchBlocks": 4,
+    "maxTabIndentedFiles": 0,
+    "maxMissingFinalNewlineFiles": 0,
+    "maxCrlfFiles": 0,
+    "maxFilesOver1000Lines": 158,
+    "maxTodoFixmeMarkers": 0,
+    "f114DoubleAssertionCeiling": 667,
+    "baselineLintSuppressionLocations": [
+      "src/shared/outletIdentityValidators.ts:87 (no-control-regex)",
+      "src/shared/partyGovernanceResolutionValidators.ts:77 (no-control-regex)",
+      "src/shared/partyIdentityValidators.ts:344 (no-control-regex)",
+      "src/shared/salesOrderValidators.ts:190 (no-control-regex)",
+      "src/components/inventory/InventoryBatchesPanel.tsx:403 (react-hooks/exhaustive-deps)",
+      "src/components/inventory/InventoryBalancesPanel.tsx:171 (react-hooks/exhaustive-deps)",
+      "src/components/distribution/DistributionView.tsx:214 (react-hooks/exhaustive-deps)"
+    ],
+    "baselineEmptyCatchFiles": [
+      "server/db/unitOfWork.ts",
+      "server/modules/core-distribution/inventory/distributionSecurityRouter.ts",
+      "server/modules/operational-intelligence/costIntelligenceSecurityRouter.ts",
+      "server/modules/operational-intelligence/intelligenceSecurityRouter.ts"
+    ]
+  },
+  "exceptionGovernance": {
+    "requiredFields": [
+      "id",
+      "ruleId",
+      "filePath",
+      "justification",
+      "scope",
+      "reviewStatus",
+      "ownerHandle"
+    ],
+    "allowedReviewStatuses": ["APPROVED", "PENDING_OWNER_REVIEW"],
+    "exceptions": []
+  },
+  "unresolvedGaps": [
+    {
+      "id": "SA-GAP-01",
+      "status": "OPEN",
+      "title": "No ESLint, Prettier, or Biome package installed",
+      "evidence": "AST-based cyclomatic complexity, React hooks rule enforcement, import-group sorting, and automated code formatting are unavailable without adding approved dependencies (OD-IR-08)."
+    },
+    {
+      "id": "SA-GAP-02",
+      "status": "OPEN",
+      "title": "158 production TS/TSX files exceed 1,000 lines",
+      "evidence": "Largest file is src/shared/insightLifecycle.ts (4,435 lines). Tracked by ratchet; not mass-refactored."
+    },
+    {
+      "id": "SA-GAP-03",
+      "status": "OPEN",
+      "title": "7 baseline eslint-disable-next-line suppressions and 4 comment-only empty catch blocks",
+      "evidence": "4 no-control-regex and 3 react-hooks/exhaustive-deps suppressions plus 4 catch blocks with comments only; capped by baseline ratchet."
+    },
+    {
+      "id": "SA-GAP-04",
+      "status": "OPEN",
+      "title": "No automated copy-paste / clone detection tooling",
+      "evidence": "Duplicate-pattern review remains manual during PR review until approved static-analysis tooling is adopted."
+    },
+    {
+      "id": "SA-GAP-05",
+      "status": "OPEN",
+      "title": "667 double assertions preserved from F1.14 ratchet",
+      "evidence": "Cross-checked against docs/type-safety-policy.json (TS-GAP-02); not mass-converted."
+    },
+    {
+      "id": "SA-GAP-06",
+      "status": "OPEN",
+      "title": "CI workflow staged/inactive and human owner handles pending",
+      "evidence": ".github/workflows/governance-check.yml is inactive under NO_GIT_REPO (OD-IR-10); exceptions require verified human approval."
+    }
+  ]
+}

@@ -1,0 +1,235 @@
+{
+  "policyVersion": "f1.28.v1",
+  "task": "F1.28 — Logging, Metrics & Distributed Tracing",
+  "authoritativeReferences": [
+    "server.ts",
+    "server/app.ts",
+    "server/middleware/requestContext.ts",
+    "server/middleware/errorHandler.ts",
+    "server/routes/health.ts",
+    "docs/error-handling-failure-policy.json",
+    "docs/sync-communication-standards.json",
+    "docs/async-events-standards.json"
+  ],
+  "logSeverityLevels": ["DEBUG", "INFO", "WARN", "ERROR", "FATAL"],
+  "structuredLogSchema": {
+    "requiredFields": [
+      "timestamp",
+      "severity",
+      "service",
+      "environment",
+      "eventName",
+      "correlationId",
+      "errorClassification",
+      "errorCode"
+    ],
+    "timestampFormat": "ISO-8601 UTC",
+    "errorClassificationRef": "docs/error-handling-failure-policy.json",
+    "implementationStatus": "policy_defined_console_only_runtime",
+    "gapRef": "OB-GAP-01"
+  },
+  "redactionRules": {
+    "replacementToken": "[REDACTED]",
+    "omittedPayloadToken": "[OMITTED_UNSAFE_PAYLOAD]",
+    "sensitiveKeys": [
+      "password",
+      "passwd",
+      "secret",
+      "token",
+      "apikey",
+      "api_key",
+      "authorization",
+      "cookie",
+      "set-cookie",
+      "privatekey",
+      "private_key",
+      "connectionstring",
+      "databaseurl",
+      "ssn",
+      "cnic",
+      "email",
+      "phone",
+      "cardnumber",
+      "card_number"
+    ],
+    "prohibitedPayloadKeys": [
+      "reqBody",
+      "req_body",
+      "requestBody",
+      "request_body",
+      "reqHeaders",
+      "req_headers",
+      "requestHeaders",
+      "request_headers",
+      "databaseRecord",
+      "database_record",
+      "dbRow",
+      "env",
+      "processEnv",
+      "stack",
+      "stackTrace"
+    ]
+  },
+  "correlationContextPolicy": {
+    "requestIdHeader": "X-Request-Id",
+    "correlationIdHeader": "X-Correlation-Id",
+    "tokenPattern": "^[a-zA-Z0-9._-]{1,128}$",
+    "maxLength": 128,
+    "generationFallback": "crypto.randomUUID()",
+    "httpBoundaryStatus": "implemented",
+    "httpBoundaryFile": "server/middleware/requestContext.ts",
+    "asyncEventPropagationStatus": "documentation_only_in_process_events",
+    "correlationAwareServerFileCount": 26
+  },
+  "metricGovernance": {
+    "namingPattern": "^distrova_[a-z][a-z0-9_]*_(?:total|seconds|bytes|ratio|count|active)$",
+    "allowedUnits": ["count", "seconds", "bytes", "ratio"],
+    "allowedAggregations": ["counter_sum", "histogram_quantile", "gauge_last", "summary_rate"],
+    "maxLabelsPerMetric": 5,
+    "maxEstimatedCardinality": 100,
+    "prohibitedHighCardinalityLabels": [
+      "userId",
+      "user_id",
+      "customerId",
+      "customer_id",
+      "tenantId",
+      "tenant_id",
+      "orderId",
+      "order_id",
+      "transactionId",
+      "transaction_id",
+      "invoiceId",
+      "invoice_id",
+      "requestId",
+      "request_id",
+      "correlationId",
+      "correlation_id",
+      "email",
+      "ip",
+      "sessionId",
+      "session_id"
+    ],
+    "classifications": [
+      { "id": "OPERATION_COUNT", "unit": "count", "aggregation": "counter_sum", "implemented": false, "exampleName": "distrova_http_requests_total" },
+      { "id": "LATENCY", "unit": "seconds", "aggregation": "histogram_quantile", "implemented": false, "exampleName": "distrova_http_request_duration_seconds" },
+      { "id": "ERROR_RATE", "unit": "ratio", "aggregation": "summary_rate", "implemented": false, "exampleName": "distrova_http_error_ratio" },
+      { "id": "RESOURCE_UTILIZATION", "unit": "bytes", "aggregation": "gauge_last", "implemented": false, "exampleName": "distrova_process_memory_bytes" },
+      { "id": "QUEUE_JOB_METRICS", "unit": "count", "aggregation": "gauge_last", "implemented": false, "exampleName": "distrova_job_queue_depth_active" }
+    ]
+  },
+  "tracingConventions": {
+    "standard": "W3C Trace Context (traceparent)",
+    "syncStatus": "documentation_only_not_implemented",
+    "asyncStatus": "documentation_only_not_implemented",
+    "spanPropagationImplemented": false,
+    "gapRef": "OB-GAP-02"
+  },
+  "healthAndReadinessStatus": {
+    "implementedEndpoints": [
+      {
+        "method": "GET",
+        "path": "/api/health",
+        "file": "server/routes/health.ts",
+        "notes": "Returns service metadata, runtime uptime/Node version/env, precision invariants, AI advisory mode, and skeleton DB readiness status."
+      }
+    ],
+    "absentEndpoints": ["/ready", "/readiness", "/live", "/liveness", "/metrics"],
+    "readinessProbeImplemented": false,
+    "livenessProbeImplemented": false,
+    "metricsEndpointImplemented": false
+  },
+  "environmentDiagnosticsPolicy": {
+    "development": { "minSeverity": "DEBUG", "redactionRequired": true, "allowConsoleOutput": true, "allowRawBodiesOrSecrets": false },
+    "test": { "minSeverity": "WARN", "redactionRequired": true, "allowConsoleOutput": true, "allowRawBodiesOrSecrets": false },
+    "staging": { "minSeverity": "INFO", "redactionRequired": true, "allowConsoleOutput": false, "allowRawBodiesOrSecrets": false },
+    "production": { "minSeverity": "INFO", "redactionRequired": true, "allowConsoleOutput": false, "allowRawBodiesOrSecrets": false }
+  },
+  "runtimeInventory": {
+    "scannedFiles": 396,
+    "consoleLogCount": 0,
+    "consoleInfoCount": 1,
+    "consoleWarnCount": 0,
+    "consoleErrorCount": 2,
+    "consoleDebugCount": 0,
+    "consoleSites": [
+      { "file": "server.ts", "method": "info", "count": 1 },
+      { "file": "server.ts", "method": "error", "count": 1 },
+      { "file": "server/middleware/errorHandler.ts", "method": "error", "count": 1 }
+    ],
+    "unsafeLogHitCount": 0,
+    "installedObservabilityPackageCount": 0,
+    "metricInstrumentationHitCount": 0,
+    "correlationAwareServerFileCount": 26
+  },
+  "implementationReality": {
+    "structuredLoggerMiddlewareImplemented": false,
+    "openTelemetryActive": false,
+    "prometheusExporterActive": false,
+    "grafanaDashboardsConfigured": false,
+    "centralizedLogStorageActive": false,
+    "alertingRulesConfigured": false,
+    "readinessProbeImplemented": false,
+    "livenessProbeImplemented": false,
+    "distributedTracingImplemented": false,
+    "externalMonitoringActive": false,
+    "egrsPeqStatus": "unresolved_not_invented"
+  },
+  "unresolvedGaps": [
+    {
+      "id": "OB-GAP-01",
+      "severity": "medium",
+      "status": "open",
+      "title": "No structured redacted JSON logger middleware wired into runtime",
+      "detail": "Runtime logging uses 3 console.* calls (server.ts info/error, server/middleware/errorHandler.ts error); no pino/winston/bunyan library is installed."
+    },
+    {
+      "id": "OB-GAP-02",
+      "severity": "high",
+      "status": "open",
+      "title": "No OpenTelemetry SDK or distributed tracing spans active",
+      "detail": "HTTP correlation IDs (X-Request-Id/X-Correlation-Id) are implemented, but W3C traceparent and cross-boundary spans are documentation-only."
+    },
+    {
+      "id": "OB-GAP-03",
+      "severity": "high",
+      "status": "open",
+      "title": "No metrics exporter, collector, or /metrics endpoint implemented",
+      "detail": "0 metric instrumentation sites and no Prometheus/OTel metrics exporter exist in package.json or server/."
+    },
+    {
+      "id": "OB-GAP-04",
+      "severity": "medium",
+      "status": "open",
+      "title": "No dashboards or visualization configured (Grafana or equivalent)",
+      "detail": "No monitoring dashboard definitions or remote visualization integrations exist."
+    },
+    {
+      "id": "OB-GAP-05",
+      "severity": "medium",
+      "status": "open",
+      "title": "No centralized log storage, indexing, or retention pipeline",
+      "detail": "Logs are emitted only to process stdout/stderr with no external collector or retention policy enforcement."
+    },
+    {
+      "id": "OB-GAP-06",
+      "severity": "medium",
+      "status": "open",
+      "title": "No alerting rules, paging thresholds, or SLO burn-rate monitors",
+      "detail": "Operational alerting configuration is absent until metrics/log ingestion infrastructure is provisioned."
+    },
+    {
+      "id": "OB-GAP-07",
+      "severity": "low",
+      "status": "open",
+      "title": "No dedicated /ready or /live operational probes beyond GET /api/health",
+      "detail": "GET /api/health exists in server/routes/health.ts; DB readiness remains skeleton_prepared/not_connected_unverified."
+    },
+    {
+      "id": "OB-GAP-08",
+      "severity": "low",
+      "status": "open",
+      "title": "EGRS/PEQ observability specifications remain unresolved",
+      "detail": "No EGRS or PEQ logging, metric, or tracing requirements were invented."
+    }
+  ]
+}

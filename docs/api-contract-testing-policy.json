@@ -1,0 +1,265 @@
+{
+  "policyVersion": "f1.20.v1",
+  "task": "F1.20 — API Contract Testing Infrastructure",
+  "authoritativeReferences": [
+    "docs/api-contract-governance.json",
+    "docs/api-versioning-compatibility.json",
+    "docs/api-contract-snapshot.json",
+    "docs/module-ownership-registry.json",
+    "docs/unit-testing-policy.json",
+    "docs/integration-testing-policy.json",
+    "docs/toolchain-command-registry.json"
+  ],
+  "classifications": [
+    {
+      "id": "SCHEMA_STRUCTURE_VALIDATION",
+      "description": "Validates contract structure, required vs optional fields, types, enums, and exported symbol integrity."
+    },
+    {
+      "id": "REQUEST_RESPONSE_VALIDATION",
+      "description": "Validates valid, invalid, boundary, and malformed request/response payloads including standard ApiError envelopes."
+    },
+    {
+      "id": "PROVIDER_CONTRACT_VERIFICATION",
+      "description": "Verifies executable providers emit conforming payloads. Never claimed for CONTRACT_ONLY entries without an executable provider."
+    },
+    {
+      "id": "CONSUMER_COMPATIBILITY_VERIFICATION",
+      "description": "Verifies consumer expectations tolerate additive fields and reject incompatible breaking contract changes."
+    },
+    {
+      "id": "VERSION_BACKWARD_COMPATIBILITY",
+      "description": "Compares live F1.08/F1.09 contracts and REST mounts against the committed snapshot (docs/api-contract-snapshot.json)."
+    }
+  ],
+  "verificationModes": [
+    {
+      "id": "STATIC_TYPESCRIPT_CONTRACT",
+      "description": "Compile-time TypeScript type and registry/snapshot structural verification (no live HTTP request required)."
+    },
+    {
+      "id": "RUNTIME_HTTP_VERIFICATION",
+      "description": "Executable HTTP request/response contract verification against loopback server or router harness."
+    }
+  ],
+  "compatibilityClassifications": [
+    { "id": "NON_BREAKING", "description": "Additive contracts, symbols, REST mounts, or CONTRACT_ONLY -> IMPLEMENTED promotions." },
+    { "id": "CONDITIONALLY_BREAKING", "description": "Enum expansions, deprecation transitions, or major version additions preserving minimum supported version." },
+    { "id": "BREAKING", "description": "Removed contracts/symbols/REST mounts, surface changes, version downgrades, unsupported minimum-version raises, or implementation regressions." }
+  ],
+  "artifactReality": {
+    "openApiPresent": false,
+    "jsonSchemaPresent": false,
+    "pactInstalled": false,
+    "runtimeSchemaLibraryInstalled": false,
+    "honestyNote": "All 20 F1.08 contracts are TypeScript static contracts with manual boundary validation; zero OpenAPI/JSON Schema/Zod/Ajv/Pact packages exist."
+  },
+  "snapshotFile": "docs/api-contract-snapshot.json",
+  "scenarioRequirements": ["VALID", "INVALID", "BOUNDARY", "MALFORMED"],
+  "contractTestRegistry": [
+    {
+      "contractId": "SC-01",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "verificationMode": "RUNTIME_HTTP_VERIFICATION",
+      "providerVerified": true,
+      "classifications": ["SCHEMA_STRUCTURE_VALIDATION", "REQUEST_RESPONSE_VALIDATION", "PROVIDER_CONTRACT_VERIFICATION", "CONSUMER_COMPATIBILITY_VERIFICATION", "VERSION_BACKWARD_COMPATIBILITY"],
+      "testFiles": ["tests/startup.test.ts", "tests/apiContractGovernance.test.ts", "tests/apiVersioning.test.ts"]
+    },
+    {
+      "contractId": "SC-02",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "verificationMode": "RUNTIME_HTTP_VERIFICATION",
+      "providerVerified": true,
+      "classifications": ["SCHEMA_STRUCTURE_VALIDATION", "REQUEST_RESPONSE_VALIDATION", "PROVIDER_CONTRACT_VERIFICATION", "VERSION_BACKWARD_COMPATIBILITY"],
+      "testFiles": ["tests/catalogueApi.test.ts", "tests/inventoryApi.test.ts", "tests/apiContractGovernance.test.ts"]
+    },
+    {
+      "contractId": "SC-03",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "verificationMode": "RUNTIME_HTTP_VERIFICATION",
+      "providerVerified": true,
+      "classifications": ["SCHEMA_STRUCTURE_VALIDATION", "REQUEST_RESPONSE_VALIDATION", "PROVIDER_CONTRACT_VERIFICATION", "VERSION_BACKWARD_COMPATIBILITY"],
+      "testFiles": ["tests/startup.test.ts", "tests/foundation.test.ts"]
+    },
+    {
+      "contractId": "SC-04",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "verificationMode": "RUNTIME_HTTP_VERIFICATION",
+      "providerVerified": true,
+      "classifications": ["SCHEMA_STRUCTURE_VALIDATION", "REQUEST_RESPONSE_VALIDATION", "PROVIDER_CONTRACT_VERIFICATION", "VERSION_BACKWARD_COMPATIBILITY"],
+      "testFiles": ["tests/startup.test.ts", "tests/foundation.test.ts"]
+    },
+    {
+      "contractId": "SC-05",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "verificationMode": "STATIC_TYPESCRIPT_CONTRACT",
+      "providerVerified": true,
+      "classifications": ["SCHEMA_STRUCTURE_VALIDATION", "REQUEST_RESPONSE_VALIDATION", "CONSUMER_COMPATIBILITY_VERIFICATION", "VERSION_BACKWARD_COMPATIBILITY"],
+      "testFiles": ["tests/distributionSecurityApi.test.ts", "tests/intelligenceSecurityApi.test.ts", "tests/costIntelligenceSecurityApi.test.ts"]
+    },
+    {
+      "contractId": "SC-06",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "verificationMode": "STATIC_TYPESCRIPT_CONTRACT",
+      "providerVerified": true,
+      "classifications": ["SCHEMA_STRUCTURE_VALIDATION", "VERSION_BACKWARD_COMPATIBILITY"],
+      "testFiles": ["tests/foundation.test.ts", "tests/apiContractGovernance.test.ts"]
+    },
+    {
+      "contractId": "SC-07",
+      "ownerModuleId": "mod.server.middleware",
+      "verificationMode": "RUNTIME_HTTP_VERIFICATION",
+      "providerVerified": true,
+      "classifications": ["SCHEMA_STRUCTURE_VALIDATION", "REQUEST_RESPONSE_VALIDATION", "PROVIDER_CONTRACT_VERIFICATION", "VERSION_BACKWARD_COMPATIBILITY"],
+      "testFiles": ["tests/catalogueApi.test.ts", "tests/inventoryApi.test.ts", "tests/warehouseApi.test.ts"]
+    },
+    {
+      "contractId": "SC-08",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "verificationMode": "RUNTIME_HTTP_VERIFICATION",
+      "providerVerified": true,
+      "classifications": ["SCHEMA_STRUCTURE_VALIDATION", "REQUEST_RESPONSE_VALIDATION", "PROVIDER_CONTRACT_VERIFICATION", "CONSUMER_COMPATIBILITY_VERIFICATION", "VERSION_BACKWARD_COMPATIBILITY"],
+      "testFiles": ["tests/catalogue.test.ts", "tests/catalogueApi.test.ts"]
+    },
+    {
+      "contractId": "SC-09",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "verificationMode": "RUNTIME_HTTP_VERIFICATION",
+      "providerVerified": true,
+      "classifications": ["SCHEMA_STRUCTURE_VALIDATION", "REQUEST_RESPONSE_VALIDATION", "PROVIDER_CONTRACT_VERIFICATION", "CONSUMER_COMPATIBILITY_VERIFICATION", "VERSION_BACKWARD_COMPATIBILITY"],
+      "testFiles": ["tests/catalogueTaxonomy.test.ts", "tests/taxonomyApi.test.ts"]
+    },
+    {
+      "contractId": "SC-10",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "verificationMode": "RUNTIME_HTTP_VERIFICATION",
+      "providerVerified": true,
+      "classifications": ["SCHEMA_STRUCTURE_VALIDATION", "REQUEST_RESPONSE_VALIDATION", "PROVIDER_CONTRACT_VERIFICATION", "CONSUMER_COMPATIBILITY_VERIFICATION", "VERSION_BACKWARD_COMPATIBILITY"],
+      "testFiles": ["tests/inventoryContracts.test.ts", "tests/inventoryApi.test.ts"]
+    },
+    {
+      "contractId": "SC-11",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "verificationMode": "RUNTIME_HTTP_VERIFICATION",
+      "providerVerified": true,
+      "classifications": ["SCHEMA_STRUCTURE_VALIDATION", "REQUEST_RESPONSE_VALIDATION", "PROVIDER_CONTRACT_VERIFICATION", "CONSUMER_COMPATIBILITY_VERIFICATION", "VERSION_BACKWARD_COMPATIBILITY"],
+      "testFiles": ["tests/batchContracts.test.ts", "tests/batchInventoryApi.test.ts"]
+    },
+    {
+      "contractId": "SC-12",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "verificationMode": "RUNTIME_HTTP_VERIFICATION",
+      "providerVerified": true,
+      "classifications": ["SCHEMA_STRUCTURE_VALIDATION", "REQUEST_RESPONSE_VALIDATION", "PROVIDER_CONTRACT_VERIFICATION", "VERSION_BACKWARD_COMPATIBILITY"],
+      "testFiles": ["tests/warehouseApi.test.ts", "tests/apiContractGovernance.test.ts"]
+    },
+    {
+      "contractId": "SC-13",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "verificationMode": "STATIC_TYPESCRIPT_CONTRACT",
+      "providerVerified": false,
+      "classifications": ["SCHEMA_STRUCTURE_VALIDATION", "VERSION_BACKWARD_COMPATIBILITY"],
+      "testFiles": ["tests/reservationIntegration.test.ts", "tests/apiContractGovernance.test.ts"]
+    },
+    {
+      "contractId": "SC-14",
+      "ownerModuleId": "mod.server.sales",
+      "verificationMode": "RUNTIME_HTTP_VERIFICATION",
+      "providerVerified": true,
+      "classifications": ["SCHEMA_STRUCTURE_VALIDATION", "REQUEST_RESPONSE_VALIDATION", "PROVIDER_CONTRACT_VERIFICATION", "VERSION_BACKWARD_COMPATIBILITY"],
+      "testFiles": ["tests/salesCommandCentre.test.ts", "tests/apiContractGovernance.test.ts"]
+    },
+    {
+      "contractId": "SC-15",
+      "ownerModuleId": "mod.server.sales",
+      "verificationMode": "STATIC_TYPESCRIPT_CONTRACT",
+      "providerVerified": false,
+      "classifications": ["SCHEMA_STRUCTURE_VALIDATION", "VERSION_BACKWARD_COMPATIBILITY"],
+      "testFiles": ["tests/salesCommandCentre.test.ts", "tests/apiContractGovernance.test.ts"]
+    },
+    {
+      "contractId": "SC-16",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "verificationMode": "STATIC_TYPESCRIPT_CONTRACT",
+      "providerVerified": true,
+      "classifications": ["SCHEMA_STRUCTURE_VALIDATION", "CONSUMER_COMPATIBILITY_VERIFICATION", "VERSION_BACKWARD_COMPATIBILITY"],
+      "testFiles": ["tests/asyncEvents.test.ts", "tests/apiContractGovernance.test.ts"]
+    },
+    {
+      "contractId": "SC-17",
+      "ownerModuleId": "mod.shared.core-foundation",
+      "verificationMode": "STATIC_TYPESCRIPT_CONTRACT",
+      "providerVerified": false,
+      "classifications": ["SCHEMA_STRUCTURE_VALIDATION", "VERSION_BACKWARD_COMPATIBILITY"],
+      "testFiles": ["tests/asyncEvents.test.ts", "tests/apiContractGovernance.test.ts"]
+    },
+    {
+      "contractId": "SC-18",
+      "ownerModuleId": "mod.server.events",
+      "verificationMode": "STATIC_TYPESCRIPT_CONTRACT",
+      "providerVerified": true,
+      "classifications": ["SCHEMA_STRUCTURE_VALIDATION", "PROVIDER_CONTRACT_VERIFICATION", "VERSION_BACKWARD_COMPATIBILITY"],
+      "testFiles": ["tests/asyncEvents.test.ts", "tests/apiContractGovernance.test.ts"]
+    },
+    {
+      "contractId": "SC-19",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "verificationMode": "STATIC_TYPESCRIPT_CONTRACT",
+      "providerVerified": true,
+      "classifications": ["SCHEMA_STRUCTURE_VALIDATION", "CONSUMER_COMPATIBILITY_VERIFICATION", "VERSION_BACKWARD_COMPATIBILITY"],
+      "testFiles": ["tests/catalogue.test.ts", "tests/asyncEvents.test.ts"]
+    },
+    {
+      "contractId": "SC-20",
+      "ownerModuleId": "mod.shared.p3-p11-contracts",
+      "verificationMode": "STATIC_TYPESCRIPT_CONTRACT",
+      "providerVerified": true,
+      "classifications": ["SCHEMA_STRUCTURE_VALIDATION", "CONSUMER_COMPATIBILITY_VERIFICATION", "VERSION_BACKWARD_COMPATIBILITY"],
+      "testFiles": ["tests/inventoryContracts.test.ts", "tests/asyncEvents.test.ts"]
+    }
+  ],
+  "unresolvedGaps": [
+    {
+      "id": "ACT-GAP-01",
+      "severity": "medium",
+      "status": "open",
+      "title": "No OpenAPI, JSON Schema, Protobuf, Zod, Ajv, or Pact packages/artifacts exist",
+      "detail": "All 20 contracts are TypeScript static contracts with manual boundary validation; zero runtime schema-generation or Pact packages are installed (CG-GAP-01, VG-03)."
+    },
+    {
+      "id": "ACT-GAP-02",
+      "severity": "medium",
+      "status": "open",
+      "title": "3 contracts are CONTRACT_ONLY with no executable provider verification",
+      "detail": "SC-13 (ReservationRecord), SC-15 (SalesCommandCentreReadModel), and SC-17 (SyncEnvelope) record providerVerified=false honestly."
+    },
+    {
+      "id": "ACT-GAP-03",
+      "severity": "medium",
+      "status": "open",
+      "title": "Full-stack live HTTP contract checks do not cover all 10 mounted REST paths",
+      "detail": "tests/startup.test.ts verifies /api/health, /api/v1/foundation, and /api/v1/core-distribution/orders (501); feature routers are tested via dedicated API harnesses."
+    },
+    {
+      "id": "ACT-GAP-04",
+      "severity": "medium",
+      "status": "open",
+      "title": "Deep TypeScript AST field-level and constraint diffing is not yet automated",
+      "detail": "compareContractCompatibility() checks contract ID, exported symbol, surface, version, deprecation, enum expansion, and REST mount drift against docs/api-contract-snapshot.json."
+    },
+    {
+      "id": "ACT-GAP-05",
+      "severity": "low",
+      "status": "open",
+      "title": "8 mounted feature/health REST paths lack /v1/ URL path prefix",
+      "detail": "Inherits F1.09 VG-01; compatibility relies on ApiMeta.apiVersion='v1' inside the JSON envelope."
+    },
+    {
+      "id": "ACT-GAP-06",
+      "severity": "low",
+      "status": "open",
+      "title": "No deployed multi-version consumer telemetry or Git PR-base diff automation",
+      "detail": "Inherits VG-02, VG-04, and OD-IR-10 under NO_GIT_REPO."
+    }
+  ]
+}
